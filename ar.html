@@ -104,7 +104,7 @@
           <span id="marker-status-text">Buscando el marcador HIRO</span>
         </div>
         <div class="top-actions">
-          <button class="btn small" id="btn-pause" aria-pressed="false">⏸️ Pausa</button>
+          <button class="btn small" id="btn-pause" aria-pressed="false" aria-label="Pausar la simulación" title="Pausar la simulación">⏸️</button>
           <button class="btn small" id="btn-orientation">📐 Mesa</button>
           <a class="btn small" href="marcador-hiro.html" target="_blank" rel="noopener">🖨️ Marcador</a>
           <a class="btn small" id="btn-back" href="index.html">⬅️ Vista 3D</a>
@@ -445,7 +445,9 @@
     // Pausa manual: congela partículas y medición con el holograma visible (para observarlo o fotografiarlo)
     $('btn-pause').addEventListener('click', () => {
       userPaused = !userPaused;
-      $('btn-pause').textContent = userPaused ? '▶️ Reanudar' : '⏸️ Pausa';
+      $('btn-pause').textContent = userPaused ? '▶️' : '⏸️';
+      const lbl = userPaused ? 'Reanudar la simulación' : 'Pausar la simulación';
+      $('btn-pause').setAttribute('aria-label', lbl); $('btn-pause').title = lbl;
       $('btn-pause').classList.toggle('active', userPaused);
       $('btn-pause').setAttribute('aria-pressed', String(userPaused));
       refreshStatus();

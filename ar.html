@@ -104,6 +104,7 @@
           <span id="marker-status-text">Buscando el marcador HIRO</span>
         </div>
         <div class="top-actions">
+          <button class="btn small" id="btn-pause" aria-pressed="false">⏸️ Pausa</button>
           <button class="btn small" id="btn-orientation">📐 Mesa</button>
           <a class="btn small" href="marcador-hiro.html" target="_blank" rel="noopener">🖨️ Marcador</a>
           <a class="btn small" id="btn-back" href="index.html">⬅️ Vista 3D</a>
@@ -283,6 +284,7 @@
     let currentScale = BASE_SCALE;
     let showTracers = true;
     let markerVisible = false;
+    let userPaused = false;
     let rig = null;               // componente A-Frame (cuando exista)
     let shellOpacity = 0.28;
 
@@ -429,12 +431,25 @@
       e.currentTarget.href = 'index.html?' + SIM.encodeConfig(sim.state, sim.customFeed);
     });
 
+    function refreshStatus() {
+      $('marker-status').classList.toggle('found', markerVisible);
+      $('marker-status-text').textContent = !markerVisible ? 'Buscando el marcador HIRO · en pausa'
+        : userPaused ? 'Marcador detectado · simulación en pausa' : 'Marcador detectado · simulación activa';
+      $('reticle-guide').classList.toggle('hidden', markerVisible);
+    }
     function setMarkerVisible(v) {
       markerVisible = v;
-      $('marker-status').classList.toggle('found', v);
-      $('marker-status-text').textContent = v ? 'Marcador detectado · simulación activa' : 'Buscando el marcador HIRO · en pausa';
-      $('reticle-guide').classList.toggle('hidden', v);
+      refreshStatus();
     }
+
+    // Pausa manual: congela partículas y medición con el holograma visible (para observarlo o fotografiarlo)
+    $('btn-pause').addEventListener('click', () => {
+      userPaused = !userPaused;
+      $('btn-pause').textContent = userPaused ? '▶️ Reanudar' : '⏸️ Pausa';
+      $('btn-pause').classList.toggle('active', userPaused);
+      $('btn-pause').setAttribute('aria-pressed', String(userPaused));
+      refreshStatus();
+    });
 
     syncControls();
     updateHUD();
@@ -624,8 +639,8 @@
       },
 
       tick: function (time, timeDelta) {
-        // En pausa mientras no se ve el marcador: ahorra batería y no avanza la medición
-        if (!markerVisible) return;
+        // En pausa mientras no se ve el marcador o si el usuario pausó: ahorra batería y no avanza la medición
+        if (!markerVisible || userPaused) return;
         const dt = Math.min((timeDelta || 16) / 1000, 0.05);
         sim.step(dt);
         this.syncInstances();

@@ -1,0 +1,3413 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Simulador 3D de Separación Ciclónica | Ingeniería de Procesos</title>
+  <!-- KaTeX local con respaldo automático a CDN -->
+  <link rel="stylesheet" href="vendor/katex.min.css" onerror="this.onerror=null;this.href='https://cdn.jsdelivr.net/npm/katex@0.16.9/dist/katex.min.css';" />
+  <style>
+    :root {
+      --bg-dark: #0b1120;
+      --panel-bg: rgba(15, 23, 42, 0.88);
+      --border-glow: rgba(56, 189, 248, 0.28);
+      --accent: #38bdf8;
+      --coarse: #f59e0b;
+      --medium: #06b6d4;
+      --fine: #ec4899;
+      --warn: #fbbf24;
+      --ok: #4ade80;
+      --text-main: #f8fafc;
+      --text-muted: #b0bccf;
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+      font-family: 'Segoe UI', system-ui, -apple-system, sans-serif;
+    }
+
+    body {
+      background-color: var(--bg-dark);
+      color: var(--text-main);
+      overflow: hidden;
+      width: 100vw;
+      height: 100vh;
+      user-select: none;
+    }
+
+    input, select { user-select: text; }
+
+    #canvas-container {
+      width: 100%;
+      height: 100%;
+      position: absolute;
+      inset: 0;
+      z-index: 1;
+    }
+
+    /* ---------- Barra superior ---------- */
+    .top-bar {
+      position: absolute;
+      top: 16px;
+      left: 16px;
+      right: 16px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 12px;
+      background: var(--panel-bg);
+      backdrop-filter: blur(12px);
+      border: 1px solid var(--border-glow);
+      border-radius: 12px;
+      padding: 12px 20px;
+      z-index: 10;
+      box-shadow: 0 10px 30px rgba(0, 0, 0, 0.5);
+    }
+
+    .brand h1 {
+      font-size: 1.15rem;
+      font-weight: 700;
+      letter-spacing: 0.3px;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+
+    .badge {
+      background: rgba(56, 189, 248, 0.15);
+      color: var(--accent);
+      border: 1px solid var(--accent);
+      font-size: 0.72rem;
+      padding: 2px 8px;
+      border-radius: 999px;
+      font-weight: 600;
+    }
+
+    .badge.scan-live {
+      background: rgba(74, 222, 128, 0.16);
+      color: var(--ok);
+      border-color: var(--ok);
+      display: none;
+    }
+
+    .brand p {
+      font-size: 0.78rem;
+      color: var(--text-muted);
+      margin-top: 2px;
+    }
+
+    .camera-controls {
+      display: flex;
+      gap: 8px;
+      flex-wrap: wrap;
+      justify-content: flex-end;
+    }
+
+    .btn {
+      background: rgba(30, 41, 59, 0.9);
+      color: var(--text-main);
+      border: 1px solid rgba(148, 163, 184, 0.3);
+      padding: 7px 13px;
+      border-radius: 8px;
+      font-size: 0.8rem;
+      font-weight: 600;
+      cursor: pointer;
+      transition: background 0.15s ease, border-color 0.15s ease, transform 0.15s ease;
+    }
+
+    .btn:hover, .btn.active {
+      background: rgba(56, 189, 248, 0.2);
+      border-color: var(--accent);
+    }
+
+    .btn.scan-btn {
+      background: linear-gradient(135deg, rgba(16, 185, 129, 0.28), rgba(56, 189, 248, 0.25));
+      border-color: var(--ok);
+      color: #ecfdf5;
+    }
+
+    .btn.scan-btn:hover, .btn.scan-btn.active {
+      background: linear-gradient(135deg, rgba(16, 185, 129, 0.48), rgba(56, 189, 248, 0.42));
+      transform: translateY(-1px);
+    }
+
+    .btn.chart-btn {
+      background: linear-gradient(135deg, rgba(245, 158, 11, 0.26), rgba(56, 189, 248, 0.25));
+      border-color: var(--warn);
+      color: #fffbeb;
+    }
+
+    .btn.chart-btn:hover {
+      background: linear-gradient(135deg, rgba(245, 158, 11, 0.42), rgba(56, 189, 248, 0.38));
+      transform: translateY(-1px);
+    }
+
+    .btn.ghost { border-style: dashed; }
+
+    .start-btn { background: #16a34a; border-color: #16a34a; color: #fff; font-weight: 700; }
+    .start-btn.running { background: #d97706; border-color: #d97706; }
+
+    .start-hint {
+      position: fixed;
+      left: 50%;
+      bottom: 22px;
+      transform: translateX(-50%);
+      z-index: 30;
+      background: rgba(15, 23, 42, 0.92);
+      color: #e2e8f0;
+      border: 1px solid #16a34a;
+      border-radius: 10px;
+      padding: 9px 16px;
+      font-size: 13px;
+      pointer-events: none;
+      text-align: center;
+      max-width: 90vw;
+    }
+    .start-hint.hidden { display: none; }
+
+    /* ---------- Paneles laterales ---------- */
+    .side-panel {
+      position: absolute;
+      top: var(--panel-top, 90px);
+      max-height: calc(100vh - var(--panel-top, 90px) - 16px);
+      overflow-y: auto;
+      background: var(--panel-bg);
+      backdrop-filter: blur(12px);
+      border: 1px solid var(--border-glow);
+      border-radius: 12px;
+      padding: 18px;
+      z-index: 10;
+      box-shadow: 0 10px 30px rgba(0, 0, 0, 0.5);
+    }
+
+    .left-panel { left: 16px; width: 340px; }
+    .right-panel { right: 16px; width: 380px; }
+
+    body.panels-hidden .side-panel { display: none; }
+
+    .section-title {
+      font-size: 0.82rem;
+      text-transform: uppercase;
+      letter-spacing: 1px;
+      color: var(--accent);
+      margin: 4px 0 12px;
+      font-weight: 700;
+      border-bottom: 1px solid rgba(148, 163, 184, 0.15);
+      padding-bottom: 6px;
+    }
+
+    .section-title.spaced { margin-top: 18px; }
+
+    .control-group { margin-bottom: 14px; }
+
+    .control-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: baseline;
+      font-size: 0.82rem;
+      margin-bottom: 5px;
+    }
+
+    .control-val {
+      color: var(--accent);
+      font-weight: 700;
+      font-variant-numeric: tabular-nums;
+      white-space: nowrap;
+    }
+
+    input[type="range"] {
+      width: 100%;
+      accent-color: var(--accent);
+      cursor: pointer;
+    }
+
+    .preset-row {
+      display: flex;
+      gap: 5px;
+      margin-top: 6px;
+      flex-wrap: wrap;
+    }
+
+    .preset-btn {
+      flex: 1;
+      min-width: 68px;
+      padding: 5px 6px;
+      font-size: 0.71rem;
+      background: rgba(15, 23, 42, 0.8);
+      color: var(--text-muted);
+      border: 1px solid rgba(148, 163, 184, 0.25);
+      border-radius: 6px;
+      cursor: pointer;
+    }
+
+    .preset-btn:hover, .preset-btn.active {
+      color: #fff;
+      border-color: var(--accent);
+      background: rgba(56, 189, 248, 0.18);
+    }
+
+    .toggle-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 8px 10px;
+      background: rgba(30, 41, 59, 0.6);
+      border-radius: 8px;
+      margin-bottom: 8px;
+      font-size: 0.8rem;
+      cursor: pointer;
+    }
+
+    .toggle-row small {
+      display: block;
+      color: var(--text-muted);
+      font-size: 0.74rem;
+      margin-top: 2px;
+    }
+
+    .toggle-row input { width: 16px; height: 16px; accent-color: var(--accent); flex-shrink: 0; }
+
+    .scanned-status-card {
+      display: none;
+      background: rgba(16, 185, 129, 0.12);
+      border: 1px solid rgba(74, 222, 128, 0.45);
+      border-radius: 8px;
+      padding: 10px;
+      margin-bottom: 14px;
+      font-size: 0.75rem;
+      line-height: 1.45;
+    }
+
+    .scanned-status-card strong {
+      color: var(--ok);
+      display: block;
+      margin-bottom: 3px;
+    }
+
+    /* ---------- Telemetría ---------- */
+    .kpi-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 10px;
+      margin-bottom: 14px;
+    }
+
+    .kpi-card {
+      background: rgba(30, 41, 59, 0.65);
+      border: 1px solid rgba(148, 163, 184, 0.18);
+      border-radius: 8px;
+      padding: 10px;
+    }
+
+    .kpi-card .label { font-size: 0.72rem; color: var(--text-muted); }
+
+    .kpi-card .value {
+      font-size: 1.05rem;
+      font-weight: 700;
+      margin-top: 3px;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .kpi-card .sub { font-size: 0.68rem; margin-top: 3px; color: #cbd5e1; }
+    .sub.warn { color: var(--warn); }
+
+    .legend-list { display: flex; flex-direction: column; gap: 8px; }
+
+    .legend-item {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      background: rgba(30, 41, 59, 0.5);
+      padding: 8px 10px;
+      border-radius: 8px;
+      font-size: 0.8rem;
+    }
+
+    .legend-left { display: flex; align-items: center; gap: 8px; }
+    .legend-desc { font-size: 0.7rem; color: var(--text-muted); }
+    .legend-nums { text-align: right; font-size: 0.7rem; color: var(--text-muted); line-height: 1.35; white-space: nowrap; }
+    .legend-nums b { font-size: 0.82rem; color: var(--text-main); font-variant-numeric: tabular-nums; }
+
+    .dot {
+      width: 12px;
+      height: 12px;
+      border-radius: 50%;
+      display: inline-block;
+      flex-shrink: 0;
+    }
+
+    .efficiency-row {
+      margin-top: 10px;
+      font-size: 0.74rem;
+      color: var(--text-muted);
+      line-height: 1.45;
+    }
+
+    .efficiency-row b { color: var(--text-main); }
+
+    /* ---------- Ecuaciones ---------- */
+    .eq-card {
+      background: rgba(15, 23, 42, 0.9);
+      border-left: 3px solid var(--accent);
+      border-radius: 6px;
+      padding: 8px 10px;
+      margin-bottom: 8px;
+      overflow-x: auto;
+      overflow-y: hidden;
+    }
+
+    .eq-card.inactive { opacity: 0.45; border-left-color: rgba(148, 163, 184, 0.4); }
+
+    .eq-caption {
+      font-size: 0.68rem;
+      color: var(--text-muted);
+      text-transform: uppercase;
+      letter-spacing: 0.6px;
+    }
+
+    .eq { font-size: 0.92rem; color: #e2e8f0; }
+
+    .msym {
+      font-family: 'KaTeX_Math', 'Cambria Math', 'Times New Roman', serif;
+      font-style: italic;
+      font-weight: normal;
+      font-size: 1.08em;
+      white-space: nowrap;
+    }
+    .msym sub {
+      font-family: inherit;
+      font-style: italic;
+      font-size: 0.78em;
+      line-height: 0;
+      vertical-align: -0.35em;
+    }
+    .eq .katex-display { margin: 0.35em 0 0.1em; }
+
+    .tab-row { display: flex; gap: 6px; margin-bottom: 8px; }
+    .eq-note { font-size: 0.7rem; color: var(--text-muted); margin-top: 4px; line-height: 1.4; }
+
+    /* ---------- Etiquetas 3D flotantes ---------- */
+    .floating-label {
+      position: absolute;
+      background: rgba(15, 23, 42, 0.85);
+      border: 1px solid rgba(56, 189, 248, 0.4);
+      color: #fff;
+      padding: 4px 10px;
+      border-radius: 6px;
+      font-size: 0.74rem;
+      pointer-events: none;
+      transform: translate(-50%, -50%);
+      z-index: 5;
+      white-space: nowrap;
+      box-shadow: 0 4px 12px rgba(0, 0, 0, 0.4);
+      display: none;
+    }
+
+    .floating-label.minor { border-color: rgba(148, 163, 184, 0.35); color: #cbd5e1; font-size: 0.7rem; }
+
+    #webgl-error {
+      display: none;
+      position: absolute;
+      left: 50%;
+      top: 50%;
+      transform: translate(-50%, -50%);
+      max-width: 420px;
+      z-index: 4;
+      background: var(--panel-bg);
+      border: 1px solid var(--warn);
+      border-radius: 12px;
+      padding: 18px 20px;
+      font-size: 0.85rem;
+      line-height: 1.5;
+      color: #e2e8f0;
+    }
+
+    #webgl-error strong { color: var(--warn); }
+
+    /* ---------- Ventana modal del panel de gráficas ---------- */
+    .overlay-modal {
+      display: none;
+      position: fixed;
+      inset: 0;
+      z-index: 100;
+      background: rgba(7, 11, 20, 0.84);
+      backdrop-filter: blur(10px);
+      align-items: center;
+      justify-content: center;
+      padding: 16px;
+    }
+
+    .overlay-modal.open { display: flex; }
+
+    .dialog-box {
+      background: rgba(15, 23, 42, 0.96);
+      border: 1px solid var(--border-glow);
+      border-radius: 14px;
+      width: 100%;
+      max-width: 1100px;
+      max-height: 92vh;
+      overflow-y: auto;
+      box-shadow: 0 24px 60px rgba(0, 0, 0, 0.8);
+      display: flex;
+      flex-direction: column;
+    }
+
+    .dialog-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 10px;
+      flex-wrap: wrap;
+      padding: 14px 20px;
+      border-bottom: 1px solid rgba(148, 163, 184, 0.18);
+    }
+
+    .dialog-header h2 {
+      font-size: 1.02rem;
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 10px;
+      margin: 0;
+    }
+
+    .charts-body {
+      padding: 18px 20px;
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+    }
+
+    .charts-kpi-bar {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 10px;
+    }
+
+    .charts-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 16px;
+    }
+
+    .chart-panel-card {
+      background: rgba(9, 14, 26, 0.92);
+      border: 1px solid rgba(148, 163, 184, 0.22);
+      border-radius: 10px;
+      padding: 12px 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    .chart-panel-card.full-span {
+      grid-column: 1 / -1;
+    }
+
+    .chart-panel-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    .chart-panel-title {
+      font-size: 0.8rem;
+      font-weight: 700;
+      color: var(--accent);
+      text-transform: uppercase;
+      letter-spacing: 0.6px;
+    }
+
+    .chart-legend-inline {
+      display: flex;
+      gap: 12px;
+      flex-wrap: wrap;
+      font-size: 0.72rem;
+      color: #cbd5e1;
+    }
+
+    .chart-legend-inline span {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+    }
+
+    .lg-line {
+      width: 18px;
+      height: 3px;
+      border-radius: 2px;
+      display: inline-block;
+    }
+
+    .lg-dash {
+      width: 18px;
+      height: 0;
+      border-top: 2px dashed currentColor;
+      display: inline-block;
+    }
+
+    .confusion {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 0.8rem;
+      text-align: center;
+    }
+
+    .confusion th, .confusion td {
+      padding: 8px 6px;
+      border: 1px solid rgba(148, 163, 184, 0.2);
+    }
+
+    .confusion th { color: #94a3b8; font-weight: 600; background: rgba(15, 23, 42, 0.8); }
+    .confusion td.ok { background: rgba(74, 222, 128, 0.16); color: #bbf7d0; font-weight: 700; }
+    .confusion td.err { color: #fcd34d; }
+    .confusion td.zero { color: #475569; }
+    .confusion td.rate { color: #f8fafc; font-weight: 700; }
+
+    .range-toggle { display: inline-flex; gap: 4px; }
+
+    .mini {
+      background: rgba(30, 41, 59, 0.9);
+      color: #cbd5e1;
+      border: 1px solid rgba(148, 163, 184, 0.3);
+      border-radius: 6px;
+      padding: 3px 9px;
+      font-size: 0.72rem;
+      cursor: pointer;
+    }
+
+    .mini.active {
+      background: rgba(56, 189, 248, 0.22);
+      border-color: var(--accent);
+      color: #f8fafc;
+    }
+
+    .chart-note {
+      font-size: 0.74rem;
+      color: #cbd5e1;
+      line-height: 1.4;
+    }
+
+    .chart-note b { color: #f8fafc; }
+
+    .chart-canvas-box {
+      width: 100%;
+      height: 220px;
+      position: relative;
+    }
+
+    .chart-canvas-box.tall {
+      height: 240px;
+    }
+
+    #chart-tip {
+      position: fixed; z-index: 300; display: none; pointer-events: none;
+      background: rgba(15, 23, 42, 0.96); color: #e2e8f0;
+      border: 1px solid rgba(56, 189, 248, 0.55); border-radius: 8px;
+      padding: 7px 10px; font-size: 12px; line-height: 1.45; max-width: 260px;
+      box-shadow: 0 6px 18px rgba(0, 0, 0, 0.55); white-space: nowrap;
+    }
+    #chart-tip b { color: #f8fafc; }
+    #chart-tip .tip-h { color: #38bdf8; font-weight: 700; margin-bottom: 2px; }
+    #chart-tip .sw { display: inline-block; width: 9px; height: 9px; border-radius: 2px; margin-right: 6px; vertical-align: middle; }
+    .chart-canvas-box canvas { cursor: crosshair; }
+
+    .chart-canvas-box canvas {
+      width: 100%;
+      height: 100%;
+      display: block;
+      touch-action: pan-y;
+      cursor: crosshair;
+    }
+
+    /* ---------- Modal de Escáner por Cámara Móvil ---------- */
+    .scanner-modal {
+      display: none;
+      position: fixed;
+      inset: 0;
+      z-index: 100;
+      background: rgba(7, 11, 20, 0.84);
+      backdrop-filter: blur(10px);
+      align-items: center;
+      justify-content: center;
+      padding: 16px;
+    }
+
+    .scanner-modal.open {
+      display: flex;
+    }
+
+    .scanner-dialog {
+      background: rgba(15, 23, 42, 0.96);
+      border: 1px solid var(--border-glow);
+      border-radius: 14px;
+      width: 100%;
+      max-width: 1080px;
+      max-height: 92vh;
+      overflow-y: auto;
+      box-shadow: 0 24px 60px rgba(0, 0, 0, 0.8);
+      display: flex;
+      flex-direction: column;
+    }
+
+    .scanner-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding: 14px 20px;
+      border-bottom: 1px solid rgba(148, 163, 184, 0.18);
+    }
+
+    .scanner-header h2 {
+      font-size: 1.02rem;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+
+    .scanner-grid {
+      display: grid;
+      grid-template-columns: 1.05fr 1fr;
+      gap: 18px;
+      padding: 18px 20px;
+    }
+
+    .cam-viewport {
+      position: relative;
+      width: 100%;
+      aspect-ratio: 4 / 3;
+      background: #050811;
+      border: 1px solid rgba(56, 189, 248, 0.38);
+      border-radius: 10px;
+      overflow: hidden;
+    }
+
+    #scan-video { display: none; }
+
+    #scan-canvas {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      display: block;
+    }
+
+    .cam-pill {
+      position: absolute;
+      top: 10px;
+      left: 10px;
+      background: rgba(15, 23, 42, 0.88);
+      border: 1px solid rgba(56, 189, 248, 0.45);
+      padding: 4px 10px;
+      border-radius: 999px;
+      font-size: 0.72rem;
+      color: #e2e8f0;
+    }
+
+    .cam-actions {
+      display: flex;
+      gap: 8px;
+      flex-wrap: wrap;
+      margin-top: 10px;
+    }
+
+    .cam-actions .btn {
+      flex: 1;
+      text-align: center;
+      font-size: 0.75rem;
+      padding: 8px 10px;
+    }
+
+    .hist-card {
+      background: rgba(9, 14, 26, 0.9);
+      border: 1px solid rgba(148, 163, 184, 0.2);
+      border-radius: 8px;
+      padding: 10px;
+      margin-bottom: 12px;
+    }
+
+    #hist-canvas {
+      width: 100%;
+      height: 110px;
+      display: block;
+    }
+
+    .material-hint {
+      font-size: 0.72rem;
+      line-height: 1.45;
+      color: #cbd5e1;
+      margin-top: 6px;
+    }
+
+    .material-hint:empty { display: none; }
+    .material-hint b { color: #f8fafc; }
+    .material-hint .mh-warn { color: var(--warn); }
+
+    .num-entry {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      margin-top: 5px;
+      font-size: 0.75rem;
+      color: var(--text-muted, #94a3b8);
+    }
+    .num-entry input {
+      width: 92px;
+      background: rgba(15, 23, 42, 0.95);
+      color: var(--text-main);
+      border: 1px solid rgba(148, 163, 184, 0.35);
+      border-radius: 6px;
+      padding: 4px 8px;
+      font-size: 0.8rem;
+    }
+    .num-entry input:focus { outline: none; border-color: #38bdf8; }
+    .num-entry input.bad { border-color: var(--warn, #f59e0b); }
+
+    .select-solid {
+      width: 100%;
+      background: rgba(15, 23, 42, 0.95);
+      color: var(--text-main);
+      border: 1px solid rgba(148, 163, 184, 0.35);
+      border-radius: 6px;
+      padding: 7px 10px;
+      font-size: 0.8rem;
+      margin-top: 4px;
+    }
+
+    .recipe-box {
+      background: rgba(16, 185, 129, 0.09);
+      border-left: 3px solid var(--ok);
+      border-radius: 6px;
+      padding: 10px 12px;
+      font-size: 0.76rem;
+      line-height: 1.55;
+      color: #e2e8f0;
+      margin-top: 10px;
+    }
+
+    .recipe-box strong { color: var(--ok); }
+
+    @media (max-width: 1100px) {
+      .left-panel { width: 295px; }
+      .right-panel { width: 335px; }
+      .eq { font-size: 0.8rem; }
+      .brand p { display: none; }
+    }
+
+    @media (max-width: 880px) {
+      .scanner-grid { grid-template-columns: 1fr; }
+      .charts-grid { grid-template-columns: 1fr; }
+      .charts-kpi-bar { grid-template-columns: 1fr 1fr; }
+    }
+
+    @media (max-width: 760px) {
+      .top-bar { flex-direction: column; align-items: stretch; padding: 10px 12px; left: 8px; right: 8px; top: 8px; }
+      .brand h1 { font-size: 0.95rem; }
+      .badge { display: none; }
+      .camera-controls { justify-content: flex-start; gap: 6px; flex-wrap: nowrap; overflow-x: auto; padding-bottom: 2px; }
+      .btn { padding: 6px 9px; font-size: 0.72rem; white-space: nowrap; }
+      .side-panel { left: 8px; right: 8px; width: auto; padding: 14px; }
+      .right-panel { max-height: 30vh; }
+      .left-panel { top: auto; bottom: 8px; max-height: 34vh; }
+    }
+  </style>
+</head>
+<body>
+  <div class="start-hint" id="start-hint">Configura la geometría del ciclón, velocidad, temperatura y sólido; luego pulsa <b>▶ Iniciar</b></div>
+
+  <div id="canvas-container"></div>
+
+  <div id="webgl-error">
+    <strong>No se pudo iniciar la vista 3D.</strong><br />
+    <span id="webgl-error-msg">El motor 3D (Three.js) requiere aceleración WebGL. Conéctate a internet y recarga la página.</span>
+  </div>
+
+  <!-- Etiquetas espaciales sincronizadas con la cámara 3D -->
+  <div id="label-inlet" class="floating-label minor">Entrada tangencial (a × b)</div>
+  <div id="label-vortex" class="floating-label">Vortex Finder (De) · Gas limpio</div>
+  <div id="label-barrel" class="floating-label">Cuerpo cilíndrico (Dc) · Vórtice externo</div>
+  <div id="label-cone" class="floating-label">Sección cónica (hc) · Separación centrífuga</div>
+  <div id="label-hopper" class="floating-label">Tolva Airlock (B) · Captura de sólidos</div>
+
+  <!-- Barra superior -->
+  <header class="top-bar">
+    <div class="brand">
+      <h1>
+        Simulador 3D de Separador Ciclónico de Flujo Inverso
+        <span class="badge">Operaciones Unitarias • Ciclones</span>
+        <span class="badge scan-live" id="badge-scan-live">Sólido Escaneado Activo</span>
+      </h1>
+      <p>Modelado hidrodinámico del Doble Vórtice de Rankine (Lapple • Stairmand • Swift)</p>
+    </div>
+    <div class="camera-controls">
+      <button class="btn start-btn" id="btn-run">▶ Iniciar</button>
+      <button class="btn chart-btn" id="btn-open-charts">📊 Gráficas</button>
+      <button class="btn scan-btn" id="btn-open-scanner">📷 Escanear Sólido</button>
+      <a href="ar.html" id="btn-ar" class="btn scan-btn" style="text-decoration: none;" title="Muestra el ciclón sobre el marcador HIRO con la cámara del celular">🥽 Modo AR</a>
+      <button class="btn cam-btn active" data-view="overview">Vista General 3D</button>
+      <button class="btn cam-btn" data-view="barrel">Enfocar Cilindro</button>
+      <button class="btn cam-btn" data-view="cone">Enfocar Cono/Tolva</button>
+      <button class="btn cam-btn" data-view="top">Vista Superior</button>
+      <button class="btn" id="btn-pulse">Reiniciar Pulso</button>
+      <button class="btn ghost" id="btn-panels">Ocultar paneles</button>
+    </div>
+  </header>
+
+  <!-- Panel Izquierdo: Parámetros de Diseño y Operación -->
+  <aside class="side-panel left-panel">
+    <div class="scanned-status-card" id="scanned-status-card">
+      <strong>📷 Sólido Escaneado en Alimentación</strong>
+      <div id="scanned-status-desc">Muestra conectada al simulador.</div>
+      <div class="preset-row" style="margin-top: 6px;">
+        <button class="preset-btn" id="btn-restore-uniform">Restaurar alimentación estándar</button>
+      </div>
+    </div>
+
+    <div class="section-title">Familia Geométrica y Operación</div>
+
+    <div class="control-group">
+      <div class="control-header"><span>Familia normalizada del ciclón</span></div>
+      <div class="preset-row" style="margin-top:0">
+        <button class="preset-btn family-btn active" data-family="lapple">Lapple (Estándar)</button>
+        <button class="preset-btn family-btn" data-family="stairmand">Stairmand (Alta Ef.)</button>
+        <button class="preset-btn family-btn" data-family="swift">Swift (Alta Cap.)</button>
+      </div>
+    </div>
+
+    <div class="control-group">
+      <div class="control-header">
+        <span>Velocidad de entrada (<span class="msym">v<sub>i</sub></span>)</span>
+        <span class="control-val" id="val-vi">16.0 m/s</span>
+      </div>
+      <input type="range" id="slider-vi" min="6.0" max="28.0" step="0.5" value="16.0" />
+      <div class="preset-row">
+        <button class="preset-btn active" id="preset-base">Diseño Base (16 m/s)</button>
+        <button class="preset-btn" id="preset-high">Alta Carga (21 m/s)</button>
+      </div>
+    </div>
+
+    <div class="control-group">
+      <div class="control-header">
+        <span>Densidad de partícula (<span class="msym">&rho;<sub>p</sub></span>)</span>
+        <span class="control-val" id="val-density">2650 kg/m³</span>
+      </div>
+      <input type="range" id="slider-density" min="400" max="8500" step="10" value="2650" />
+      <div class="preset-row">
+        <button class="preset-btn mineral-btn" data-rho="500">Biomasa (500)</button>
+        <button class="preset-btn mineral-btn active" data-rho="2650">Sílice (2650)</button>
+        <button class="preset-btn mineral-btn" data-rho="3950">Catalizador (3950)</button>
+        <button class="preset-btn mineral-btn" data-rho="7500">Galena (7500)</button>
+      </div>
+      <select class="select-solid" id="select-material" aria-label="Otros materiales">
+        <option value="">Otros materiales industriales…</option>
+      </select>
+      <div class="material-hint" id="material-hint"></div>
+    </div>
+
+    <div class="control-group">
+      <div class="control-header">
+        <span>Temperatura del gas (<span class="msym">T</span>)</span>
+        <span class="control-val" id="val-temp">150 °C</span>
+      </div>
+      <input type="range" id="slider-temp" min="20" max="450" step="5" value="150" />
+    </div>
+
+    <div class="section-title spaced">Geometría Escalar del Ciclón</div>
+
+    <div class="control-group">
+      <div class="control-header">
+        <span>Diámetro del cilindro (<span class="msym">D<sub>c</sub></span>)</span>
+        <span class="control-val" id="val-dc">0.60 m</span>
+      </div>
+      <input type="range" id="slider-dc" min="0.25" max="1.60" step="0.05" value="0.60" />
+      <div class="eq-note" id="geom-dimensions-note"></div>
+    </div>
+
+    <div class="section-title spaced">Efectos Hidrodinámicos y Vista</div>
+
+    <label class="toggle-row">
+      <span>Corte transversal 180° (Cutaway)<small>Abre la carcasa frontal para ver el vórtice interno</small></span>
+      <input type="checkbox" id="chk-cutaway" checked />
+    </label>
+
+    <label class="toggle-row">
+      <span>Dispersión turbulenta radial<small>Fluctuación estocástica: la curva de grado deja de ser ideal</small></span>
+      <input type="checkbox" id="chk-dispersion" />
+    </label>
+
+    <label class="toggle-row">
+      <span>Corrección para <span class="msym">Re<sub>p</sub></span> &gt; 1<small>Arrastre de Schiller–Naumann en régimen intermedio</small></span>
+      <input type="checkbox" id="chk-recorr" />
+    </label>
+
+    <label class="toggle-row">
+      <span>Mostrar hélices del Doble Vórtice de Rankine</span>
+      <input type="checkbox" id="chk-streamlines" checked />
+    </label>
+  </aside>
+
+  <!-- Panel Derecho: Telemetría, Resultados y Ecuaciones -->
+  <aside class="side-panel right-panel">
+    <div class="section-title">Telemetría Hidrodinámica</div>
+
+    <div class="kpi-grid">
+      <div class="kpi-card">
+        <div class="label">Diámetro crítico de corte (<span class="msym">d<sub>pc</sub></span>)</div>
+        <div class="value" id="kpi-dpc" style="color: #fbbf24;">4.48 µm</div>
+        <div class="sub" id="kpi-ne">6.00 espirales efectivas</div>
+      </div>
+      <div class="kpi-card">
+        <div class="label">Factor centrífugo pared (<span class="msym">G</span>)</div>
+        <div class="value" id="kpi-g" style="color: #38bdf8;">87.0 · g</div>
+        <div class="sub" id="kpi-ac">a<sub>c</sub> = 853.3 m/s²</div>
+      </div>
+      <div class="kpi-card">
+        <div class="label">Caída de presión (<span class="msym">&Delta;P</span>)</div>
+        <div class="value" id="kpi-dp" style="color: #22d3ee;">854.2 Pa</div>
+        <div class="sub" id="kpi-mmh2o">87.1 mmH₂O (N<sub>H</sub> = 8.0)</div>
+      </div>
+      <div class="kpi-card">
+        <div class="label">Caudal y Potencia (<span class="msym">Q</span> / <span class="msym">W</span>)</div>
+        <div class="value" id="kpi-q" style="color: #4ade80;">2592 m³/h</div>
+        <div class="sub" id="kpi-power">Freno: 0.93 kW (API 673)</div>
+      </div>
+    </div>
+
+    <div class="section-title">Clasificación Granulométrica</div>
+    <div class="legend-list">
+      <div class="legend-item">
+        <div class="legend-left">
+          <span class="dot" style="background: var(--coarse);"></span>
+          <div>
+            <strong>Gruesos → Captura Cilindro/Cono Alto</strong>
+            <div class="legend-desc" id="leg-coarse-desc"></div>
+          </div>
+        </div>
+        <div class="legend-nums"><b id="th-coarse">0%</b> teórico<br /><b id="ms-coarse">—</b> medido</div>
+      </div>
+
+      <div class="legend-item">
+        <div class="legend-left">
+          <span class="dot" style="background: var(--medium);"></span>
+          <div>
+            <strong>Medios → Captura Cono Bajo (Tolva)</strong>
+            <div class="legend-desc" id="leg-med-desc"></div>
+          </div>
+        </div>
+        <div class="legend-nums"><b id="th-medium">0%</b> teórico<br /><b id="ms-medium">—</b> medido</div>
+      </div>
+
+      <div class="legend-item">
+        <div class="legend-left">
+          <span class="dot" style="background: var(--fine);"></span>
+          <div>
+            <strong>Finos → Fuga por Vortex Finder</strong>
+            <div class="legend-desc" id="leg-fine-desc"></div>
+          </div>
+        </div>
+        <div class="legend-nums"><b id="th-fine">0%</b> teórico<br /><b id="ms-fine">—</b> medido</div>
+      </div>
+    </div>
+    <div class="efficiency-row" id="efficiency-row"></div>
+
+    <div class="section-title spaced">Ecuaciones del Modelo</div>
+
+    <div class="eq-card">
+      <div class="eq-caption">Velocidad terminal centrífuga vs. gravitatoria</div>
+      <div class="eq" id="eq-centrifugal"></div>
+    </div>
+    <div class="eq-card" id="card-sn">
+      <div class="eq-caption">Corrección para <span class="msym">Re<sub>p</sub></span> &gt; 1 (Schiller–Naumann)</div>
+      <div class="eq" id="eq-sn"></div>
+    </div>
+    <div class="eq-card">
+      <div class="eq-caption">Diámetro crítico de corte de Lapple (<span class="msym">d<sub>50</sub></span>)</div>
+      <div class="eq" id="eq-dpc"></div>
+    </div>
+    <div class="eq-card">
+      <div class="eq-caption">Eficiencia fraccional de grado <span class="msym">&eta;(d<sub>p</sub>)</span></div>
+      <div class="eq" id="eq-grade"></div>
+    </div>
+    <div class="eq-card">
+      <div class="eq-caption">Caída de presión (Shepherd &amp; Lapple)</div>
+      <div class="eq" id="eq-dp"></div>
+    </div>
+
+    <div class="section-title spaced">Sustitución Numérica en Vivo</div>
+    <div class="tab-row">
+      <button class="preset-btn eq-tab active" data-dp="20">d<sub>p</sub> = 20 µm</button>
+      <button class="preset-btn eq-tab" data-dp="40">d<sub>p</sub> = 40 µm</button>
+    </div>
+    <div class="eq-card"><div class="eq" id="eq-live-ut"></div></div>
+    <div class="eq-card"><div class="eq" id="eq-live-dpc"></div></div>
+    <div class="eq-card"><div class="eq" id="eq-live-eta"></div></div>
+    <div class="eq-note" id="eq-live-note"></div>
+  </aside>
+
+  <!-- =========================================================================
+       MODAL 1: DASHBOARD ANALÍTICO (CURVAS DE GRADO Y COMPROMISO EN VIVO)
+       ========================================================================= -->
+  <div class="overlay-modal" id="charts-modal">
+    <div class="dialog-box chart-dialog">
+      <div class="dialog-header">
+        <h2>
+          📊 Panel de Gráficas Hidrodinámicas del Ciclón en Tiempo Real
+          <span class="badge">Curva de Grado Lapple • Velocidad Centrífuga • Evolución</span>
+        </h2>
+        <div style="display: flex; gap: 8px; flex-wrap: wrap;">
+          <button class="btn" id="btn-save-run" title="Guarda la corrida actual para compararla con la siguiente">📌 Guardar corrida</button>
+          <button class="btn" id="btn-clear-run" style="display:none" title="Quita la corrida guardada">🗑️ Borrar guardada</button>
+          <button class="btn" id="btn-export-csv" title="Descarga las partículas medidas y los parámetros">⬇️ CSV</button>
+          <button class="btn" id="btn-export-png" title="Descarga una imagen con las gráficas">🖼️ PNG</button>
+          <button class="btn" id="btn-reset-charts">🔄 Reiniciar Muestreo</button>
+          <button class="btn" id="btn-close-charts">✕ Cerrar</button>
+        </div>
+      </div>
+
+      <div class="charts-body">
+        <div class="charts-kpi-bar">
+          <div class="kpi-card">
+            <div class="label">Partículas Analizadas (<span class="msym">N<sub>desc</sub></span>)</div>
+            <div class="value" id="chart-kpi-n" style="color: var(--accent);">0</div>
+            <div class="sub" id="chart-kpi-state">Esperando descargas…</div>
+          </div>
+          <div class="kpi-card">
+            <div class="label">Eficiencia Global Captura (<span class="msym">&eta;<sub>tot</sub></span>)</div>
+            <div class="value" id="chart-kpi-eff" style="color: var(--ok);">—</div>
+            <div class="sub">Fracción recolectada en tolva</div>
+          </div>
+          <div class="kpi-card">
+            <div class="label">Corte de Lapple (<span class="msym">d<sub>pc</sub></span>)</div>
+            <div class="value" id="chart-kpi-cuts" style="color: var(--warn);">4.48 µm</div>
+            <div class="sub">Tamaño con 50% de captura</div>
+          </div>
+          <div class="kpi-card">
+            <div class="label">Pérdida de Carga (<span class="msym">&Delta;P</span> / <span class="msym">G</span>)</div>
+            <div class="value" id="chart-kpi-vf" style="color: #22d3ee;">854 Pa · 87g</div>
+            <div class="sub" id="chart-kpi-re">Aire a 150 °C (Sutherland)</div>
+          </div>
+        </div>
+
+        <div class="charts-grid">
+          <!-- Gráfica 1: Curva de Eficiencia Fraccional de Grado -->
+          <div class="chart-panel-card">
+            <div class="chart-panel-header">
+              <span class="chart-panel-title">1. Curva de Eficiencia Fraccional (<span class="msym">&eta;</span> vs <span class="msym">d<sub>p</sub></span>)</span>
+              <div class="chart-legend-inline">
+                <span><i class="lg-line" style="background: var(--coarse);"></i>Medida Tolva</span>
+                <span><i class="lg-line" style="background: #38bdf8;"></i>Modelo Lapple</span>
+                <span style="color: #94a3b8;"><i class="lg-dash"></i>Corte d<sub>pc</sub> (50%)</span>
+                <span id="lg-saved" style="display:none; color: #94a3b8;"><i class="lg-line" style="background: #94a3b8;"></i><span id="lg-saved-txt"></span></span>
+              </div>
+            </div>
+            <div class="chart-note" id="tromp-d50">d<sub>50</sub> medido: acumulando partículas…</div>
+            <div class="chart-canvas-box">
+              <canvas id="canvas-tromp"></canvas>
+            </div>
+          </div>
+
+          <!-- Gráfica 2: Velocidad Terminal Centrífuga vs Gravitatoria -->
+          <div class="chart-panel-card">
+            <div class="chart-panel-header">
+              <span class="chart-panel-title">2. Velocidad Terminal Radial (<span class="msym">u<sub>t,r</sub></span> vs <span class="msym">d<sub>p</sub></span>)</span>
+              <div class="chart-legend-inline">
+                <span><i class="lg-line" style="background: #38bdf8;"></i>Centrífuga <span class="msym">u<sub>t,r</sub>(d<sub>p</sub>)</span></span>
+                <span style="color: var(--coarse);"><i class="lg-dash"></i>20 µm</span>
+                <span style="color: var(--ok);"><i class="lg-dash"></i>40 µm</span>
+              </div>
+            </div>
+            <div class="chart-canvas-box">
+              <canvas id="canvas-stokes"></canvas>
+            </div>
+          </div>
+
+          <!-- Gráfica 3: Evolución Temporal de Captura y Fuga -->
+          <div class="chart-panel-card full-span">
+            <div class="chart-panel-header">
+              <span class="chart-panel-title">3. Evolución Temporal de Captura en Tolva y Fuga por Vortex Finder (<span class="msym">t</span> en segundos)</span>
+              <div class="range-toggle" role="group" aria-label="Rango de tiempo">
+                <button type="button" class="mini active" data-range="all">Todo</button>
+                <button type="button" class="mini" data-range="120">Últimos 2 min</button>
+              </div>
+              <div class="chart-legend-inline">
+                <span><i class="lg-line" style="background: var(--coarse);"></i>% a Tolva alta (gruesos)</span>
+                <span><i class="lg-line" style="background: var(--medium);"></i>% a Tolva baja (medios/finos)</span>
+                <span><i class="lg-line" style="background: var(--fine);"></i>% Fuga por vortex finder</span>
+                <span><i class="lg-line" style="background: var(--ok);"></i>Eficiencia Total <span class="msym">&eta;(t)</span></span>
+              </div>
+            </div>
+            <div class="chart-canvas-box tall">
+              <canvas id="canvas-timeline"></canvas>
+            </div>
+          </div>
+
+          <!-- Gráfica 4: Histograma de diámetros por salida -->
+          <div class="chart-panel-card">
+            <div class="chart-panel-header">
+              <span class="chart-panel-title">4. Distribución por Destino (histograma de <span class="msym">d<sub>p</sub></span>)</span>
+              <div class="chart-legend-inline">
+                <span><i class="lg-line" style="background: var(--coarse);"></i>Tolva (Gruesos)</span>
+                <span><i class="lg-line" style="background: var(--medium);"></i>Tolva (Medios)</span>
+                <span><i class="lg-line" style="background: var(--fine);"></i>Vortex Finder (Fuga)</span>
+              </div>
+            </div>
+            <div class="chart-canvas-box">
+              <canvas id="canvas-hist-out"></canvas>
+            </div>
+            <div class="chart-note" id="hist-out-note">Últimas descargas medidas.</div>
+          </div>
+
+          <!-- Tabla 5: Matriz de confusión -->
+          <div class="chart-panel-card">
+            <div class="chart-panel-header">
+              <span class="chart-panel-title">5. Matriz de Destino (Clase Granulométrica → Salida Real)</span>
+            </div>
+            <div id="confusion-box"></div>
+            <div class="chart-note" id="confusion-note"></div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- =========================================================================
+       MODAL 2: ESCÁNER ÓPTICO DE SÓLIDOS CON CÁMARA MÓVIL (VISIÓN 2D -> 3D)
+       ========================================================================= -->
+  <div class="scanner-modal" id="scanner-modal">
+    <div class="scanner-dialog">
+      <div class="scanner-header">
+        <h2>
+          📷 Escáner Granulométrico de Polvos por Cámara Móvil
+          <span class="badge">Análisis Digital de Imagen (DIA) → Ciclón 3D</span>
+        </h2>
+        <button class="btn" id="btn-close-scanner">✕ Cerrar</button>
+      </div>
+
+      <div class="scanner-grid">
+        <!-- Columna Izquierda: Video en vivo, binarización y escala -->
+        <div>
+          <div class="cam-viewport">
+            <video id="scan-video" playsinline muted></video>
+            <canvas id="scan-canvas" width="480" height="360"></canvas>
+            <div class="cam-pill" id="scan-status">Muestra sintética de sílice activa</div>
+          </div>
+
+          <div class="cam-actions">
+            <button class="btn scan-btn" id="btn-cam-start">📱 Cámara en Vivo</button>
+            <button class="btn" id="btn-cam-freeze">❄️ Congelar Imagen</button>
+            <label class="btn" style="cursor: pointer;">
+              🖼️ Tomar/Subir Foto
+              <input type="file" id="input-cam-file" accept="image/*" capture="environment" style="display: none;" />
+            </label>
+            <button class="btn" id="btn-cam-synth">🔬 Muestra Sintética</button>
+          </div>
+
+          <div class="section-title spaced">Calibración Métrica y Umbral</div>
+
+          <div class="control-group">
+            <div class="control-header">
+              <span>Ancho físico del recuadro azul (Referencia)</span>
+              <span class="control-val" id="val-scan-fov">0.50 mm</span>
+            </div>
+            <input type="range" id="slider-scan-fov" min="0.20" max="4.00" step="0.05" value="0.50" />
+            <div class="preset-row">
+              <button class="preset-btn fov-preset active" data-fov="0.50">Microscopio (0.5 mm)</button>
+              <button class="preset-btn fov-preset" data-fov="1.20">Lente Macro (1.2 mm)</button>
+              <button class="preset-btn fov-preset" data-fov="3.00">Lupa (3.0 mm)</button>
+            </div>
+          </div>
+
+          <div class="control-group">
+            <div class="control-header">
+              <span>Umbral de contraste (Binarización)</span>
+              <span class="control-val" id="val-scan-thresh">135</span>
+            </div>
+            <input type="range" id="slider-scan-thresh" min="30" max="230" step="1" value="135" aria-label="Umbral de contraste" />
+            <div class="preset-row"><button class="preset-btn" id="btn-scan-otsu" type="button">⚙ Umbral automático (Otsu)</button></div>
+          </div>
+
+          <label class="toggle-row">
+            <span>Sólidos oscuros sobre fondo blanco<small>Desactiva si escaneas polvo claro sobre fondo oscuro</small></span>
+            <input type="checkbox" id="chk-scan-dark" checked />
+          </label>
+        </div>
+
+        <!-- Columna Derecha: Telemetría del sólido y receta de separación ciclónica -->
+        <div>
+          <div class="section-title">Parámetros Medidos del Polvo</div>
+
+          <div class="kpi-grid">
+            <div class="kpi-card">
+              <div class="label">Partículas Detectadas (<span class="msym">N</span>)</div>
+              <div class="value" id="scan-kpi-n" style="color: var(--accent);">0</div>
+              <div class="sub" id="scan-kpi-scale">Resolución: 1.04 µm/px</div>
+            </div>
+            <div class="kpi-card">
+              <div class="label">Diámetro Mediano (<span class="msym">d<sub>50</sub></span>)</div>
+              <div class="value" id="scan-kpi-d50" style="color: var(--ok);">— µm</div>
+              <div class="sub" id="scan-kpi-d1090"><span class="msym">d<sub>10</sub></span>: — | <span class="msym">d<sub>90</sub></span>: —</div>
+            </div>
+            <div class="kpi-card">
+              <div class="label">Esfericidad estimada (<span class="msym">&psi;</span>)</div>
+              <div class="value" id="scan-kpi-psi" style="color: #f472b6;">—</div>
+              <div class="sub">Circularidad 4<span class="msym">&pi;A</span> / <span class="msym">P</span>²</div>
+            </div>
+            <div class="kpi-card">
+              <div class="label">Corte Requerido (<span class="msym">d<sub>pc,req</sub></span>)</div>
+              <div class="value" id="scan-kpi-cuts" style="color: var(--warn);">— µm</div>
+              <div class="sub">Para capturar &gt; 90% de <span class="msym">d<sub>50</sub>&radic;&psi;</span></div>
+            </div>
+          </div>
+
+          <div class="hist-card">
+            <div class="eq-caption" style="margin-bottom: 4px; text-transform: none;">Distribución de Tamaños Escaneada (<span class="msym">d<sub>p</sub></span> en µm)</div>
+            <canvas id="hist-canvas" width="420" height="110"></canvas>
+          </div>
+
+          <div class="control-group">
+            <div class="control-header">
+              <span>Naturaleza / Densidad del Sólido Escaneado (<span class="msym">&rho;<sub>p</sub></span>)</span>
+            </div>
+            <select class="select-solid" id="select-scan-rho"></select>
+            <div class="control-header" style="margin-top: 10px;">
+              <span>Ajuste fino de la densidad (<span class="msym">&rho;<sub>p</sub></span>)</span>
+              <span class="control-val" id="val-scan-rho">2650 kg/m³</span>
+            </div>
+            <input type="range" id="slider-scan-rho" min="400" max="8500" step="10" value="2650" />
+            <div class="material-hint" id="scan-material-hint"></div>
+          </div>
+
+          <div class="recipe-box" id="scan-recipe-box">
+            <strong>Diseño Ciclónico Recomendado:</strong><br />
+            Escanea las partículas para obtener la familia geométrica óptima, la velocidad de entrada <span class="msym">v<sub>i</sub></span> y el diámetro <span class="msym">D<sub>c</sub></span> requerido.
+          </div>
+
+          <div style="display: flex; gap: 10px; margin-top: 14px;">
+            <button class="btn scan-btn" id="btn-connect-sim" style="flex: 1; padding: 11px;">
+              🚀 Conectar Datos al Simulador 3D y Ejecutar Separación Ciclónica
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Dependencias: copia local en ./vendor con respaldo automático a CDN -->
+  <script>
+    (function () {
+      var libs = [
+        ['vendor/katex.min.js', 'https://cdn.jsdelivr.net/npm/katex@0.16.9/dist/katex.min.js'],
+        ['vendor/three.min.js', 'https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js'],
+        ['vendor/OrbitControls.js', 'https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js']
+      ];
+      function load(src, ok, fail) {
+        var s = document.createElement('script');
+        s.src = src; s.async = false;
+        s.onload = ok; s.onerror = fail;
+        document.head.appendChild(s);
+      }
+      function next(i) {
+        if (i >= libs.length) { window.__depsReady(); return; }
+        load(libs[i][0], function () { next(i + 1); }, function () {
+          load(libs[i][1], function () { next(i + 1); }, function () { next(i + 1); });
+        });
+      }
+      window.__depsQueue = [];
+      window.__depsReady = function () { window.__depsDone = true; window.__depsQueue.forEach(function (f) { f(); }); };
+      window.__whenDeps = function (f) { if (window.__depsDone) f(); else window.__depsQueue.push(f); };
+      next(0);
+    })();
+  </script>
+
+  <!-- Carga opcional de js/cyclone-engine.js externo si existe -->
+  <script src="js/cyclone-engine.js" onerror="this.onerror=null;"></script>
+
+  <!-- =========================================================================
+       MOTOR FÍSICO-MATEMÁTICO CORREGIDO Y AUDITADO (window.CycloneSim)
+       Incluye las 5 correcciones analíticas:
+       1) Evaluación exacta de dpc de Lapple (4.48 µm en caso base)
+       2) Corrección rigurosa de Schiller-Naumann por bisección en ut,g, ut,r y dpc
+       3) Conservación exacta de probabilidad (th0 + th1 + th2 = 100%)
+       4) Inversión analítica de Lapple con factor de esfericidad en el escáner
+       5) Codificación/decodificación URL para sincronización con ar.html
+       ========================================================================= -->
+  <script>
+  (function (global) {
+    'use strict';
+
+    const FAMILIES = {
+      lapple: {
+        name: 'Lapple Estándar',
+        a: 0.50, b: 0.25, De: 0.50, S: 0.625, h: 2.00, hc: 2.00, B: 0.25
+      },
+      stairmand: {
+        name: 'Stairmand Alta Eficiencia',
+        a: 0.50, b: 0.20, De: 0.50, S: 0.500, h: 1.50, hc: 2.50, B: 0.375
+      },
+      swift: {
+        name: 'Swift Alta Capacidad',
+        a: 0.75, b: 0.375, De: 0.75, S: 0.875, h: 1.75, hc: 2.00, B: 0.40
+      }
+    };
+
+    const MATERIALS = [
+      { group: 'agro', name: 'Ceniza de bagazo / Biomasa seca', rho: 500, range: '450–650', use: 'Calderas bagaceras e ingenios azucareros (NFPA 68)' },
+      { group: 'agro', name: 'Harina de almidón / Polvo orgánico', rho: 1450, range: '1400–1550', use: 'Secadores por atomización (Spray Dryers) en industria alimentaria' },
+      { group: 'chem', name: 'Carbón activado / Coque de petróleo', rho: 1500, range: '1350–1650', use: 'Recuperación de finos en gasificadores y hornos' },
+      { group: 'chem', name: 'Catalizador FCC (Zeolita/Alúmina)', rho: 2400, range: '2200–2600', use: 'Ciclones primarios y secundarios de reactores FCC' },
+      { group: 'min', name: 'Arena de sílice / Cuarzo (McCabe 7.8)', rho: 2650, range: '2600–2680', use: 'Caso base industrial de separación gas-sólido a alta temperatura' },
+      { group: 'min', name: 'Caliza / Clínker de cemento', rho: 2710, range: '2700–3150', use: 'Precalentadores ciclónicos de hornos rotatorios de cemento' },
+      { group: 'min', name: 'Alúmina calcinada (Al₂O₃)', rho: 3950, range: '3900–4000', use: 'Calcinadores fluidizados Lurgi / plantas metalúrgicas' },
+      { group: 'min', name: 'Barita (Sulfato de bario)', rho: 4500, range: '4400–4550', use: 'Molienda de lodos de perforación petrolera' },
+      { group: 'min', name: 'Magnetita (Óxido de hierro)', rho: 5150, range: '5100–5200', use: 'Plantas de sinterización y peletización siderúrgica' },
+      { group: 'min', name: 'Galena (Sulfuro de plomo)', rho: 7500, range: '7400–7600', use: 'Concentración neumática y fundición de minerales densos' }
+    ];
+
+    const MATERIAL_GROUPS = {
+      agro: 'Agroindustria y Biomasa',
+      chem: 'Procesos Químicos y Catalizadores',
+      min: 'Minerales, Sílice y Metalurgia'
+    };
+
+    const D_MIN_UM = 1.0;
+    const D_MAX_UM = 55.0;
+
+    // Propiedades del aire por Ley de Sutherland y Gas Ideal (P = 101325 Pa)
+    function airProps(T_C) {
+      const T = T_C + 273.15;
+      const P = 101325.0;
+      const M = 0.028964;
+      const Ru = 8.31447;
+      const rho_g = (P * M) / (Ru * T);
+      const mu0 = 1.716e-5, T0 = 273.15, S = 110.4;
+      const mu = mu0 * Math.pow(T / T0, 1.5) * ((T0 + S) / (T + S));
+      return { T_K: T, rho_g, mu };
+    }
+
+    // Solución por bisección de u * (1 + 0.15 * Re_p^0.687) = u_Stokes
+    function solveSchillerNaumann(u_stokes, dp_m, rho_g, mu) {
+      let lo = 0.0, hi = u_stokes;
+      for (let k = 0; k < 24; k++) {
+        const mid = 0.5 * (lo + hi);
+        const Re_m = (rho_g * mid * dp_m) / mu;
+        const f = mid * (1.0 + 0.15 * Math.pow(Re_m, 0.687));
+        if (f < u_stokes) lo = mid; else hi = mid;
+      }
+      return 0.5 * (lo + hi);
+    }
+
+    // Cinemática de partícula (gravitatoria y centrífuga en la pared)
+    function particleKinematics(dp_m, state, model) {
+      const g = state.g;
+      const dRho = Math.max(1.0, state.rho_p - model.rho_g);
+      const mu = model.mu;
+      const ut_g_stokes = (dp_m * dp_m * dRho * g) / (18.0 * mu);
+      const ut_r_stokes = ut_g_stokes * model.G_wall;
+
+      if (!state.reCorrection) {
+        const Rep_g = (model.rho_g * ut_g_stokes * dp_m) / mu;
+        const Rep = (model.rho_g * ut_r_stokes * dp_m) / mu;
+        return {
+          ut_g: ut_g_stokes,
+          ut_r: ut_r_stokes,
+          ut_g_stokes,
+          ut_r_stokes,
+          Rep_g,
+          Rep,
+          G_eff: ut_r_stokes / Math.max(1e-12, ut_g_stokes)
+        };
+      }
+
+      const ut_g = solveSchillerNaumann(ut_g_stokes, dp_m, model.rho_g, mu);
+      const ut_r = solveSchillerNaumann(ut_r_stokes, dp_m, model.rho_g, mu);
+      const Rep_g = (model.rho_g * ut_g * dp_m) / mu;
+      const Rep = (model.rho_g * ut_r * dp_m) / mu;
+      return {
+        ut_g,
+        ut_r,
+        ut_g_stokes,
+        ut_r_stokes,
+        Rep_g,
+        Rep,
+        G_eff: ut_r / Math.max(1e-12, ut_g)
+      };
+    }
+
+    // Claves de URL compartidas con js/cyclone-engine.js (ar.html): fam, vi, dc, t, rho, cut, dis, rc, feed (~), psi
+    const LIMITS = { vi: [6, 28], Dc: [0.25, 1.6], T_C: [20, 450], rho_p: [400, 8500] };
+    const MAX_FEED = 150;
+
+    function encodeConfig(state, customFeed) {
+      const q = new URLSearchParams();
+      q.set('fam', state.family);
+      q.set('vi', String(state.vi));
+      q.set('dc', String(state.Dc));
+      q.set('t', String(state.T_C));
+      q.set('rho', String(Math.round(state.rho_p)));
+      q.set('cut', state.cutaway ? '1' : '0');
+      q.set('dis', state.dispersion ? '1' : '0');
+      q.set('rc', state.reCorrection ? '1' : '0');
+      if (customFeed && customFeed.active && customFeed.diameters_um && customFeed.diameters_um.length) {
+        const src = customFeed.diameters_um;
+        const n = Math.min(MAX_FEED, src.length);
+        const pick = [];
+        for (let i = 0; i < n; i++) pick.push(src[Math.min(src.length - 1, Math.floor((i + 0.5) * src.length / n))].toFixed(1));
+        q.set('feed', pick.join('~'));
+        q.set('psi', (customFeed.sphericity || 1).toFixed(2));
+      }
+      return q.toString();
+    }
+
+    // Acepta también las claves antiguas (Dc, T, disp, re, d) para no romper enlaces ya guardados
+    function decodeConfig(searchStr) {
+      const q = new URLSearchParams(searchStr || '');
+      const get = (...keys) => { for (const k of keys) if (q.has(k)) return q.get(k); return null; };
+      const state = {};
+      const num = (keys, name) => {
+        const raw = get(...keys);
+        if (raw === null) return;
+        const v = parseFloat(raw);
+        if (!Number.isFinite(v)) return;
+        state[name] = Math.min(LIMITS[name][1], Math.max(LIMITS[name][0], v));
+      };
+      if (FAMILIES[q.get('fam')]) state.family = q.get('fam');
+      num(['vi'], 'vi'); num(['dc', 'Dc'], 'Dc'); num(['t', 'T'], 'T_C'); num(['rho'], 'rho_p');
+      const flag = (keys, name) => { const v = get(...keys); if (v !== null) state[name] = v === '1'; };
+      flag(['cut'], 'cutaway'); flag(['dis', 'disp'], 'dispersion'); flag(['rc', 're'], 'reCorrection');
+
+      let feed = null;
+      const rawFeed = get('feed', 'd');
+      if (rawFeed !== null) {
+        const arr = rawFeed.split(/[~,]/).map(parseFloat).filter(v => Number.isFinite(v) && v > 0 && v < 5000).slice(0, MAX_FEED);
+        if (arr.length >= 3) {
+          const psi = parseFloat(q.get('psi'));
+          feed = { diameters_um: arr, sphericity: Number.isFinite(psi) ? Math.min(1, Math.max(0.4, psi)) : 1.0 };
+        }
+      }
+      return { state, feed };
+    }
+    class Simulation {
+      constructor(opts) {
+        this.count = (opts && opts.count) || 520;
+        this.EVENT_WINDOW = 360;
+        this.state = {
+          family: 'lapple',
+          vi: 16.0,
+          Dc: 0.60,
+          T_C: 150.0,
+          rho_p: 2650,
+          g: 9.80665,
+          cutaway: true,
+          dispersion: false,
+          reCorrection: false
+        };
+        this.customFeed = { active: false, diameters_um: [], sphericity: 1.0 };
+        this.events = [];
+        this.particles = [];
+        this.tracers = [];
+        this.held = true;
+        this.elapsed = 0;
+        this._computeModel();
+        this._initParticles();
+        this._initTracers();
+      }
+
+      _computeModel() {
+        const s = this.state;
+        const fam = FAMILIES[s.family] || FAMILIES.lapple;
+        const air = airProps(s.T_C);
+        const Dc = s.Dc;
+        const Rc = Dc * 0.5;
+        const a = fam.a * Dc;
+        const b = fam.b * Dc;
+        const De = fam.De * Dc;
+        const S = fam.S * Dc;
+        const h = fam.h * Dc;
+        const hc = fam.hc * Dc;
+        const H = h + hc;
+        const B = fam.B * Dc;
+
+        const Q = s.vi * a * b;
+        const Ne = (1.0 / a) * (h + 0.5 * hc);
+        const ac_wall = (s.vi * s.vi) / Rc;
+        const G_wall = ac_wall / s.g;
+
+        const dRho = Math.max(1.0, s.rho_p - air.rho_g);
+        const dpc_stokes_m = Math.sqrt((9.0 * air.mu * b) / (2.0 * Math.PI * Ne * s.vi * dRho));
+        // Velocidad radial relativa requerida para recorrer b/2 en el tiempo de residencia
+        const ur_req = (b * s.vi) / (2.0 * Math.PI * Dc * Ne);
+        const Re_cut = (air.rho_g * ur_req * dpc_stokes_m) / air.mu;
+        const snFactorCut = s.reCorrection ? Math.sqrt(1.0 + 0.15 * Math.pow(Re_cut, 0.687)) : 1.0;
+        const dpc_m = dpc_stokes_m * snFactorCut;
+        const dpc_um = dpc_m * 1e6;
+        const dpc_stokes_um = dpc_stokes_m * 1e6;
+
+        // Caída de presión (Shepherd & Lapple)
+        const NH = 16.0 * (a * b) / (De * De);
+        const dP_Pa = 0.5 * air.rho_g * s.vi * s.vi * NH;
+        const dP_mmH2O = dP_Pa / 9.80665;
+        const W_hid = Q * dP_Pa;
+        const W_brake_kW = (W_hid / (0.72 * 0.92)) / 1000.0;
+
+        // Exponente de vórtice de Rankine (Alexander)
+        const n_rankine = Math.max(0.45, Math.min(0.82, 1.0 - (1.0 - 0.67 * Math.pow(Dc, 0.14)) * Math.pow(air.T_K / 283.0, 0.3)));
+
+        // Fracciones teóricas con conservación exacta de probabilidad (th0 + th1 + th2 = 1.0)
+        const cutHigh = Math.min(D_MAX_UM - 2, Math.max(dpc_um * 2.4, dpc_um + 6));
+        const cutLow = dpc_um;
+        let th0 = 0, th1 = 0, th2 = 0;
+        const samples = 120;
+        for (let i = 0; i < samples; i++) {
+          const dp = this._sampleDiameter((i + 0.5) / samples);
+          const eta = 1.0 / (1.0 + Math.pow(dpc_um / Math.max(0.2, dp), 2));
+          if (dp >= cutHigh) {
+            th0 += eta;         // Grueso capturado en cilindro/cono alto
+            th2 += (1.0 - eta); // Fracción de grueso que escapa
+          } else {
+            th1 += eta;         // Medio o fino capturado en el cono
+            th2 += (1.0 - eta); // Medio o fino que escapa por Vortex Finder
+          }
+        }
+        const sumTh = Math.max(1e-6, th0 + th1 + th2);
+
+        this.model = {
+          fam, Dc, Rc, a, b, De, S, h, hc, H, B,
+          rho_g: air.rho_g, mu: air.mu, T_K: air.T_K,
+          Q, Q_m3h: Q * 3600.0,
+          Ne, ac_wall, G_wall,
+          dpc_m, dpc_um, dpc_stokes_um, Re_cut, snFactorCut,
+          cutHigh, cutLow,
+          NH, dP_Pa, dP_mmH2O, W_brake_kW, n_rankine,
+          theory: [th0 / sumTh, th1 / sumTh, th2 / sumTh]
+        };
+
+        const scale3D = 3.2 / Dc;
+        this.geo = {
+          scale: scale3D,
+          Rc: Rc * scale3D,
+          Re: (De * 0.5) * scale3D,
+          Rb: (B * 0.5) * scale3D,
+          a: a * scale3D,
+          b: b * scale3D,
+          S: S * scale3D,
+          h: h * scale3D,
+          hc: hc * scale3D,
+          H: H * scale3D,
+          yTop: 4.2,
+          yCylBot: 4.2 - h * scale3D,
+          yConeBot: 4.2 - (h + hc) * scale3D,
+          yHopperBot: 4.2 - (h + hc) * scale3D - 1.5
+        };
+      }
+
+      _sampleDiameter(u) {
+        if (this.customFeed.active && this.customFeed.diameters_um.length > 0) {
+          const arr = this.customFeed.diameters_um;
+          const idx = Math.min(arr.length - 1, Math.floor(u * arr.length));
+          return arr[idx] * Math.sqrt(this.customFeed.sphericity || 1.0);
+        }
+        return D_MIN_UM + u * (D_MAX_UM - D_MIN_UM);
+      }
+
+      _classifyDp(dp_um) {
+        const m = this.model;
+        if (dp_um >= m.cutHigh) return 0; // Grueso
+        if (dp_um >= m.cutLow) return 1;  // Medio
+        return 2;                         // Fino
+      }
+
+      _initParticles() {
+        this.particles = [];
+        for (let i = 0; i < this.count; i++) {
+          const p = { x: 0, y: 0, z: 0, r: 1, theta: 0, vy: 0, d: 20, cls: 0, rad: 0.08, state: 'held', wait: (i / this.count) * 4.5 };
+          this._resetParticle(p, true);
+          this.particles.push(p);
+        }
+      }
+
+      _resetParticle(p, initialHold) {
+        const g = this.geo, m = this.model;
+        const u = Math.random();
+        p.d = this._sampleDiameter(u);
+        p.cls = this._classifyDp(p.d);
+        p.rad = Math.max(0.055, Math.min(0.145, 0.048 + (p.d / D_MAX_UM) * 0.095));
+
+        let eff = 1.0 / (1.0 + Math.pow(m.dpc_um / Math.max(0.25, p.d), 2));
+        if (this.state.dispersion) {
+          eff = Math.max(0.02, Math.min(0.98, eff + (Math.random() - 0.5) * 0.28));
+        }
+        p.willCapture = (Math.random() < eff);
+
+        p.theta = -Math.PI * 0.5;
+        p.r = g.Rc - g.b * (0.15 + 0.75 * Math.random());
+        p.y = g.yTop - g.a * (0.15 + 0.70 * Math.random());
+        p.inletProgress = 0;
+        p.state = initialHold ? 'held' : 'inlet';
+        this._syncCartesian(p);
+      }
+
+      _syncCartesian(p) {
+        const g = this.geo;
+        if (p.state === 'held' || p.state === 'inlet') {
+          const xStart = -g.Rc - 2.6;
+          const xEnd = 0;
+          const lx = xStart + p.inletProgress * (xEnd - xStart);
+          const lz = g.Rc - g.b * 0.5;
+          p.x = lx;
+          p.z = lz;
+        } else {
+          p.x = p.r * Math.cos(p.theta);
+          p.z = p.r * Math.sin(p.theta);
+        }
+      }
+
+      _initTracers() {
+        this.tracers = [];
+        const T = 80;
+        for (let i = 0; i < T; i++) {
+          this.tracers.push({
+            s: i / T,
+            inner: i >= T * 0.58,
+            x: 0, y: 0, z: 0
+          });
+        }
+        this._updateTracers(0);
+      }
+
+      _updateTracers(dt) {
+        const g = this.geo;
+        const speed = 0.14 * (this.state.vi / 16.0);
+        for (const t of this.tracers) {
+          t.s = (t.s + dt * speed) % 1.0;
+          if (!t.inner) {
+            const y = g.yTop - 0.3 - t.s * (g.H - 0.4);
+            const wallR = y >= g.yCylBot
+              ? g.Rc * 0.88
+              : (g.Rb + (g.Rc - g.Rb) * ((y - g.yConeBot) / Math.max(0.1, g.hc))) * 0.88;
+            const ang = t.s * Math.PI * 2.0 * this.model.Ne;
+            t.x = wallR * Math.cos(ang);
+            t.y = y;
+            t.z = wallR * Math.sin(ang);
+          } else {
+            const y = g.yConeBot + 0.4 + t.s * (g.H + 0.6);
+            const coreR = g.Re * 0.52;
+            const ang = t.s * Math.PI * 2.0 * (this.model.Ne * 1.15);
+            t.x = coreR * Math.cos(ang);
+            t.y = y;
+            t.z = coreR * Math.sin(ang);
+          }
+        }
+      }
+
+      loadHopper() {
+        this.events = [];
+        this.elapsed = 0;
+        this.held = true;
+        this.particles.forEach((p, idx) => {
+          this._resetParticle(p, true);
+          p.wait = (idx / this.count) * 3.8;
+        });
+      }
+
+      release() {
+        this.held = false;
+        this.particles.forEach(p => {
+          if (p.state === 'held') p.state = 'inlet';
+        });
+      }
+
+      setCustomFeed(diameters_um, sphericity) {
+        this.customFeed = {
+          active: true,
+          diameters_um: diameters_um.slice(),
+          sphericity: sphericity || 1.0
+        };
+        this._computeModel();
+      }
+
+      clearCustomFeed() {
+        this.customFeed = { active: false, diameters_um: [], sphericity: 1.0 };
+        this._computeModel();
+      }
+
+      setParams(partial) {
+        let geomChanged = false;
+        if (partial.family !== undefined && partial.family !== this.state.family) {
+          this.state.family = partial.family;
+          geomChanged = true;
+        }
+        if (partial.Dc !== undefined && partial.Dc !== this.state.Dc) {
+          this.state.Dc = partial.Dc;
+          geomChanged = true;
+        }
+        if (partial.cutaway !== undefined && partial.cutaway !== this.state.cutaway) {
+          this.state.cutaway = partial.cutaway;
+          geomChanged = true;
+        }
+        if (partial.vi !== undefined) this.state.vi = partial.vi;
+        if (partial.T_C !== undefined) this.state.T_C = partial.T_C;
+        if (partial.rho_p !== undefined) this.state.rho_p = partial.rho_p;
+        if (partial.dispersion !== undefined) this.state.dispersion = partial.dispersion;
+        if (partial.reCorrection !== undefined) this.state.reCorrection = partial.reCorrection;
+
+        this._computeModel();
+        this.events = [];
+        this.elapsed = 0;
+        this.particles.forEach(p => {
+          p.cls = this._classifyDp(p.d);
+        });
+        return geomChanged;
+      }
+
+      _record(p, outlet) {
+        this.events.push({
+          t: this.elapsed,
+          d: p.d,
+          cls: p.cls,
+          outlet: outlet // 0: Cilindro/Cono Alto (Tolva), 1: Cono Bajo (Tolva), 2: Vortex Finder (Fuga)
+        });
+        if (this.events.length > this.EVENT_WINDOW) {
+          this.events.shift();
+        }
+      }
+
+      step(dt) {
+        this.elapsed += dt;
+        const g = this.geo, m = this.model, s = this.state;
+        const speedFactor = (s.vi / 16.0);
+
+        this._updateTracers(dt);
+
+        for (const p of this.particles) {
+          if (p.state === 'held') continue;
+
+          if (p.wait > 0) {
+            p.wait -= dt;
+            continue;
+          }
+
+          if (p.state === 'inlet') {
+            p.inletProgress += dt * 1.45 * speedFactor;
+            if (p.inletProgress >= 1.0) {
+              p.state = 'swirlDown';
+              p.theta = Math.PI * 0.5;
+            }
+            this._syncCartesian(p);
+            continue;
+          }
+
+          if (p.state === 'swirlDown') {
+            const wallR = p.y >= g.yCylBot
+              ? g.Rc - 0.08
+              : g.Rb + (g.Rc - g.Rb) * Math.max(0, (p.y - g.yConeBot) / g.hc) - 0.06;
+
+            const omega = (10.5 * speedFactor) * Math.pow(g.Rc / Math.max(0.22, p.r), m.n_rankine);
+            p.theta += omega * dt;
+            p.y -= (2.35 * speedFactor) * dt;
+
+            const ratio = p.d / Math.max(0.3, m.dpc_um);
+            const radialDrift = p.willCapture
+              ? (0.55 + 0.45 * Math.min(3.0, ratio)) * speedFactor
+              : -0.42 * speedFactor;
+
+            const noise = s.dispersion ? (Math.random() - 0.5) * 0.9 * dt : 0;
+            p.r = Math.max(g.Re * 0.35, Math.min(wallR, p.r + radialDrift * dt + noise));
+
+            if (!p.willCapture && p.y < g.yCylBot - g.hc * 0.35) {
+              p.state = 'vortexUp';
+              p.r = g.Re * (0.25 + 0.35 * Math.random());
+            } else if (p.y <= g.yConeBot + 0.12) {
+              const outlet = p.cls === 0 ? 0 : 1;
+              this._record(p, outlet);
+              this._resetParticle(p, false);
+              continue;
+            }
+            this._syncCartesian(p);
+            continue;
+          }
+
+          if (p.state === 'vortexUp') {
+            const omegaCore = 16.0 * speedFactor;
+            p.theta += omegaCore * dt;
+            p.y += (3.8 * speedFactor) * dt;
+            p.r = Math.max(0.08, p.r * 0.992);
+            if (p.y >= g.yTop + 1.1) {
+              this._record(p, 2);
+              this._resetParticle(p, false);
+              continue;
+            }
+            this._syncCartesian(p);
+          }
+        }
+      }
+
+      stats() {
+        const n = this.events.length;
+        if (n === 0) {
+          return { n: 0, fractions: [0, 0, 0], efficiency: 0, steady: false, phase: 'esperando', missing: [0, 1, 2], elapsed: this.elapsed };
+        }
+        const counts = [0, 0, 0];
+        let captured = 0;
+        let correctClass = 0;
+        for (const ev of this.events) {
+          counts[ev.outlet]++;
+          if (ev.outlet === 0 || ev.outlet === 1) captured++;
+          if (ev.cls === ev.outlet) correctClass++;
+        }
+        const fractions = [counts[0] / n, counts[1] / n, counts[2] / n];
+        const steady = n >= 80 && this.elapsed >= 8.0;
+        return {
+          n,
+          fractions,
+          efficiency: captured / n,
+          classAccuracy: correctClass / n,
+          steady,
+          phase: n < 60 ? 'esperando' : (steady ? 'estacionario' : 'transitorio'),
+          missing: [0, 1, 2].filter(k => counts[k] < 3),
+          elapsed: this.elapsed
+        };
+      }
+    }
+
+    global.CycloneSim = {
+      FAMILIES,
+      MATERIALS,
+      MATERIAL_GROUPS,
+      D_MIN_UM,
+      D_MAX_UM,
+      airProps,
+      particleKinematics,
+      encodeConfig,
+      decodeConfig,
+      Simulation
+    };
+  })(window);
+  </script>
+
+  <!-- =========================================================================
+       CONTROLADOR DE INTERFAZ, GRÁFICAS, ESCÁNER ÓPTICO Y MODO AR (WebGL)
+       ========================================================================= -->
+  <script>
+  window.__whenDeps(function () {
+    'use strict';
+
+    const SIM = window.CycloneSim;
+    const isMobile = /Android|iPhone|iPad|Mobile/i.test(navigator.userAgent) || window.innerWidth < 760;
+    const sim = new SIM.Simulation({ count: isMobile ? 260 : 520 });
+    const $ = id => document.getElementById(id);
+
+    const scannedSolid = {
+      active: false,
+      diameters_um: [],
+      sphericity: 1.0,
+      d10: 0,
+      d50: 0,
+      d90: 0
+    };
+
+    // =========================================================================
+    // 1. ECUACIONES (KaTeX)
+    // =========================================================================
+    function tex(el, src, display) {
+      if (!el) return;
+      if (typeof window.katex !== 'undefined') {
+        window.katex.render(src, el, { displayMode: display !== false, throwOnError: false });
+      } else {
+        el.textContent = src;
+      }
+    }
+
+    function renderStaticEquations() {
+      tex($('eq-centrifugal'), String.raw`u_{t,r} = \frac{d_p^{2}\,(\rho_p-\rho_g)\,v_\theta^{2}}{18\,\mu\,r} \quad ; \quad G = \frac{a_c}{g} = \frac{v_\theta^{2}}{r\,g}`);
+      tex($('eq-sn'), String.raw`\begin{gathered} u_{t,r}\left(1 + 0.15\,Re_p^{0.687}\right) = u_{t,r,\mathrm{Stokes}} \\ Re_p = \frac{\rho_g\,u_{t,r}\,d_p}{\mu} \end{gathered}`);
+      tex($('eq-dpc'), String.raw`d_{pc} = \sqrt{\frac{9\,\mu\,b}{2\,\pi\,N_e\,v_i\,(\rho_p-\rho_g)}} \quad ; \quad N_e = \frac{1}{a}\left(h + \frac{h_c}{2}\right)`);
+      tex($('eq-grade'), String.raw`\eta(d_p) = \frac{1}{1 + (d_{pc}/d_p)^{2}}`);
+      tex($('eq-dp'), String.raw`\Delta P = \frac{1}{2}\,\rho_g\,v_i^{2}\,N_H \quad ; \quad N_H = 16\,\frac{a\,b}{D_e^{2}}`);
+    }
+
+    renderStaticEquations();
+
+    let liveDp_um = 20;
+
+    function renderLiveEquations() {
+      const s = sim.state, m = sim.model;
+      const dp_m = liveDp_um * 1e-6;
+      const kin = SIM.particleKinematics(dp_m, s, m);
+      const eta = 100.0 / (1.0 + Math.pow(m.dpc_um / liveDp_um, 2));
+
+      $('card-sn').classList.toggle('inactive', !s.reCorrection);
+
+      const ratioStr = s.reCorrection
+        ? `\\frac{u_{t,r}}{u_{t,g}} = ${kin.G_eff.toFixed(1)},\\ G = ${m.G_wall.toFixed(1)}\\,g`
+        : `G = ${m.G_wall.toFixed(1)}\\,g`;
+
+      tex($('eq-live-ut'), String.raw`\begin{aligned}
+        u_{t,g}(${liveDp_um}\,\mu\mathrm{m}) &= ${(kin.ut_g * 100).toFixed(2)}\ \mathrm{cm/s} \\
+        u_{t,r,\mathrm{pared}}(${liveDp_um}\,\mu\mathrm{m}) &= ${kin.ut_r.toFixed(2)}\ \mathrm{m/s} \quad (${ratioStr})
+      \end{aligned}`);
+
+      if (s.reCorrection) {
+        tex($('eq-live-dpc'), String.raw`\begin{aligned}
+          d_{pc,\mathrm{Stokes}} &= ${m.dpc_stokes_um.toFixed(2)}\ \mu\mathrm{m} \quad (Re_{p,\mathrm{corte}} = ${m.Re_cut.toFixed(3)}) \\
+          d_{pc,\mathrm{SN}} &= d_{pc,\mathrm{Stokes}}\sqrt{1 + 0.15\,Re_{p,\mathrm{corte}}^{0.687}} = ${m.dpc_um.toFixed(2)}\ \mu\mathrm{m}
+        \end{aligned}`);
+      } else {
+        tex($('eq-live-dpc'), String.raw`\begin{aligned}
+          d_{pc} &= \sqrt{\frac{9\,(${(m.mu * 1e5).toFixed(2)}\times 10^{-5})\,(${m.b.toFixed(3)})}{2\pi\,(${m.Ne.toFixed(2)})\,(${s.vi.toFixed(1)})\,(${(s.rho_p - m.rho_g).toFixed(0)})}} \\
+          &= ${m.dpc_um.toFixed(2)}\ \mu\mathrm{m}
+        \end{aligned}`);
+      }
+
+      tex($('eq-live-eta'), String.raw`\begin{aligned}
+        \eta(${liveDp_um}\,\mu\mathrm{m}) &= \frac{1}{1 + (${m.dpc_um.toFixed(2)} / ${liveDp_um})^{2}} = ${eta.toFixed(2)}\% \\
+        \Delta P &= ${m.dP_Pa.toFixed(1)}\ \mathrm{Pa}\ (${m.dP_mmH2O.toFixed(1)}\ \mathrm{mmH_2O})
+      \end{aligned}`);
+
+      const note = $('eq-live-note');
+      if (s.vi > 22.0) {
+        note.innerHTML = `<span style="color: var(--warn)">⚠️ Velocidad <span class="msym">v<sub>i</sub></span> = ${s.vi.toFixed(1)} m/s &gt; 22 m/s: riesgo de re-arrastre por saltación (Kalen &amp; Zenz) y erosión acelerada en el cono.</span>`;
+      } else {
+        note.innerHTML = `Aire a <b>${s.T_C} °C</b> (<span class="msym">&rho;<sub>g</sub></span> = ${m.rho_g.toFixed(3)} kg/m³, <span class="msym">&mu;</span> = ${(m.mu * 1e5).toFixed(2)}×10⁻⁵ Pa·s) · <span class="msym">Re<sub>p,r</sub></span>(${liveDp_um} µm) = ${kin.Rep.toFixed(2)}.`;
+      }
+    }
+
+    // =========================================================================
+    // 2. INTERFAZ Y CONTROLES
+    // =========================================================================
+    const pct = x => `${Math.round(x * 100)}%`;
+
+    const numEntries = [];
+    function addNumEntry(sliderId, unit, decimals, onSet, getVal) {
+      const sl = $(sliderId), box = document.createElement('div');
+      box.className = 'num-entry';
+      box.innerHTML = `<span>Valor exacto:</span><input type="number" inputmode="decimal" aria-label="Valor exacto (${unit})"><span>${unit}</span>`;
+      const inp = box.querySelector('input');
+      sl.insertAdjacentElement('afterend', box);
+      const refresh = () => {
+        inp.min = sl.min; inp.max = sl.max; inp.step = 'any';
+        if (document.activeElement !== inp) { inp.value = Number(getVal().toFixed(decimals)); inp.classList.remove('bad'); }
+      };
+      const commit = () => {
+        const v = parseFloat(inp.value.replace(',', '.'));
+        if (!Number.isFinite(v)) { inp.classList.add('bad'); return; }
+        const lo = parseFloat(sl.min), hi = parseFloat(sl.max);
+        inp.classList.toggle('bad', v < lo || v > hi);
+        onSet(Math.min(hi, Math.max(lo, v)));
+      };
+      inp.addEventListener('keydown', e => { if (e.key === 'Enter') { commit(); inp.blur(); } });
+      inp.addEventListener('change', commit);
+      inp.addEventListener('blur', () => { inp.classList.remove('bad'); refresh(); });
+      numEntries.push(refresh);
+      refresh();
+    }
+    const refreshNumEntries = () => numEntries.forEach(f => f());
+
+    let running = false;
+    const timeSeries = [];
+    function restartFeed() {
+      timeSeries.length = 0;
+      sim.loadHopper();
+      if (running) sim.release();
+    }
+
+    function fillMaterialSelect(sel) {
+      Object.entries(SIM.MATERIAL_GROUPS).forEach(([key, label]) => {
+        const g = document.createElement('optgroup');
+        g.label = label;
+        SIM.MATERIALS.filter(m => m.group === key).forEach(m => {
+          const o = document.createElement('option');
+          o.value = String(m.rho);
+          o.textContent = `${m.name} (${m.range} kg/m³)`;
+          g.appendChild(o);
+        });
+        sel.appendChild(g);
+      });
+    }
+
+    function materialHint(rho) {
+      const m = SIM.MATERIALS.find(x => x.rho === rho);
+      if (!m) return `Densidad personalizada: <b>${rho} kg/m³</b>.`;
+      return `<b>${m.name}</b> · Rango: ${m.range} kg/m³<br/>Aplicación: ${m.use}.`;
+    }
+
+    fillMaterialSelect($('select-material'));
+    $('select-material').addEventListener('change', e => {
+      if (!e.target.value) return;
+      apply({ rho_p: Number(e.target.value) });
+      syncSliders();
+    });
+
+    function updateUI() {
+      const s = sim.state, m = sim.model;
+      refreshNumEntries();
+
+      $('val-vi').textContent = `${s.vi.toFixed(1)} m/s`;
+      $('val-density').textContent = `${s.rho_p} kg/m³`;
+      $('val-temp').textContent = `${s.T_C.toFixed(0)} °C`;
+      $('val-dc').textContent = `${s.Dc.toFixed(2)} m`;
+
+      $('geom-dimensions-note').innerHTML =
+        `Dimensiones reales (${m.fam.name}): <b>a</b>=${m.a.toFixed(2)}m · <b>b</b>=${m.b.toFixed(2)}m · <b>D<sub>e</sub></b>=${m.De.toFixed(2)}m · <b>H</b>=${m.H.toFixed(2)}m · <b>B</b>=${m.B.toFixed(2)}m`;
+
+      $('kpi-dpc').textContent = `${m.dpc_um.toFixed(2)} µm`;
+      $('kpi-ne').textContent = `${m.Ne.toFixed(2)} espirales efectivas`;
+      $('kpi-g').textContent = `${m.G_wall.toFixed(1)} · g`;
+      $('kpi-ac').innerHTML = `a<sub>c</sub> = ${m.ac_wall.toFixed(1)} m/s²`;
+      $('kpi-dp').textContent = `${m.dP_Pa.toFixed(1)} Pa`;
+      $('kpi-mmh2o').innerHTML = `${m.dP_mmH2O.toFixed(1)} mmH₂O (N<sub>H</sub> = ${m.NH.toFixed(1)})`;
+      $('kpi-q').textContent = `${m.Q_m3h.toFixed(0)} m³/h`;
+      $('kpi-power').textContent = `Freno: ${m.W_brake_kW.toFixed(2)} kW (API 673)`;
+
+      $('leg-coarse-desc').innerHTML = `<span class="msym">d<sub>p</sub></span> &ge; ${m.cutHigh.toFixed(1)} µm (Captura directa pared)`;
+      $('leg-med-desc').innerHTML = `<span class="msym">d<sub>p</sub></span> &lt; ${m.cutHigh.toFixed(1)} µm (Captura en cono)`;
+      $('leg-fine-desc').innerHTML = `Fracción no capturada 1 &minus; &eta;(d<sub>p</sub>)`;
+
+      $('th-coarse').textContent = pct(m.theory[0]);
+      $('th-medium').textContent = pct(m.theory[1]);
+      $('th-fine').textContent = pct(m.theory[2]);
+
+      document.querySelectorAll('.family-btn').forEach(b =>
+        b.classList.toggle('active', b.dataset.family === s.family));
+      document.querySelectorAll('.mineral-btn').forEach(b =>
+        b.classList.toggle('active', Number(b.dataset.rho) === s.rho_p));
+      $('preset-base').classList.toggle('active', s.vi === 16.0 && s.Dc === 0.60 && s.T_C === 150);
+      $('preset-high').classList.toggle('active', s.vi === 21.0);
+
+      $('material-hint').innerHTML = materialHint(s.rho_p);
+      renderLiveEquations();
+      updateMeasured();
+    }
+
+    function updateMeasured() {
+      const st = sim.stats();
+      const show = st.n >= 30;
+      const ids = ['ms-coarse', 'ms-medium', 'ms-fine'];
+      ids.forEach((id, k) => {
+        const el = $(id);
+        el.textContent = show ? pct(st.fractions[k]) : '—';
+        el.style.opacity = st.steady ? '1' : '0.55';
+      });
+
+      let html;
+      if (st.steady) {
+        html = `Eficiencia global de captura en tolva: <b>${pct(st.efficiency)}</b> (teórica: <b>${pct(sim.model.theory[0] + sim.model.theory[1])}</b>, últimas ${st.n} partículas).`;
+      } else if (st.n === 0) {
+        html = `Pulsa <b>▶ Iniciar</b> para inyectar la corriente bifásica gas-sólido a través de la entrada tangencial.`;
+      } else {
+        html = `<span style="color: var(--warn)">Estabilizando campo vorticial de Rankine (${st.n} partículas medidas)…</span>`;
+      }
+      $('efficiency-row').innerHTML = html;
+    }
+
+    function syncSliders() {
+      const s = sim.state;
+      $('slider-vi').value = s.vi;
+      $('slider-density').value = s.rho_p;
+      $('slider-temp').value = s.T_C;
+      $('slider-dc').value = s.Dc;
+    }
+
+    function apply(partial) {
+      const geomChanged = sim.setParams(partial);
+      timeSeries.length = 0;
+      if (geomChanged && view3D) view3D.rebuild();
+      updateUI();
+      saveConfig();
+    }
+
+    const CFG_KEY = 'ciclon3d.cfg.v2';
+    const CFG_FIELDS = ['family', 'vi', 'Dc', 'T_C', 'rho_p', 'cutaway', 'dispersion', 'reCorrection'];
+    function saveConfig() {
+      try {
+        const o = {};
+        CFG_FIELDS.forEach(k => { o[k] = sim.state[k]; });
+        localStorage.setItem(CFG_KEY, JSON.stringify(o));
+      } catch (e) {}
+    }
+    function loadConfig() {
+      try {
+        const o = JSON.parse(localStorage.getItem(CFG_KEY) || 'null');
+        if (!o || !SIM.FAMILIES[o.family]) return;
+        const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, Number(v)));
+        const p = {
+          family: o.family,
+          vi: clamp(o.vi, 6, 28), Dc: clamp(o.Dc, 0.25, 1.6),
+          T_C: clamp(o.T_C, 20, 450), rho_p: clamp(o.rho_p, 400, 8500),
+          cutaway: !!o.cutaway, dispersion: !!o.dispersion, reCorrection: !!o.reCorrection
+        };
+        if (Object.values(p).some(v => typeof v === 'number' && !Number.isFinite(v))) return;
+        sim.setParams(p);
+        $('chk-cutaway').checked = p.cutaway;
+        $('chk-dispersion').checked = p.dispersion;
+        $('chk-recorr').checked = p.reCorrection;
+      } catch (e) {}
+    }
+
+    [
+      ['slider-vi', 'vi'],
+      ['slider-density', 'rho_p'],
+      ['slider-temp', 'T_C'],
+      ['slider-dc', 'Dc']
+    ].forEach(([id, key]) => {
+      $(id).addEventListener('input', e => apply({ [key]: parseFloat(e.target.value) }));
+    });
+
+    addNumEntry('slider-vi', 'm/s', 1, v => { apply({ vi: v }); syncSliders(); }, () => sim.state.vi);
+    addNumEntry('slider-density', 'kg/m³', 0, v => { apply({ rho_p: Math.round(v) }); syncSliders(); }, () => sim.state.rho_p);
+    addNumEntry('slider-temp', '°C', 0, v => { apply({ T_C: v }); syncSliders(); }, () => sim.state.T_C);
+    addNumEntry('slider-dc', 'm', 2, v => { apply({ Dc: v }); syncSliders(); }, () => sim.state.Dc);
+
+    document.querySelectorAll('.family-btn').forEach(b =>
+      b.addEventListener('click', () => apply({ family: b.dataset.family })));
+
+    document.querySelectorAll('.mineral-btn').forEach(b =>
+      b.addEventListener('click', () => { apply({ rho_p: Number(b.dataset.rho) }); syncSliders(); }));
+
+    $('preset-base').addEventListener('click', () => {
+      apply({ family: 'lapple', vi: 16.0, Dc: 0.60, T_C: 150, rho_p: 2650 });
+      syncSliders();
+    });
+    $('preset-high').addEventListener('click', () => {
+      apply({ vi: 21.0 });
+      syncSliders();
+    });
+
+    $('chk-cutaway').addEventListener('change', e => apply({ cutaway: e.target.checked }));
+    $('chk-dispersion').addEventListener('change', e => apply({ dispersion: e.target.checked }));
+    $('chk-recorr').addEventListener('change', e => apply({ reCorrection: e.target.checked }));
+
+    let showStreamlines = true;
+    $('chk-streamlines').addEventListener('change', e => { showStreamlines = e.target.checked; });
+
+    document.querySelectorAll('.eq-tab').forEach(b => b.addEventListener('click', () => {
+      liveDp_um = Number(b.dataset.dp);
+      document.querySelectorAll('.eq-tab').forEach(x => x.classList.toggle('active', x === b));
+      renderLiveEquations();
+    }));
+
+    $('btn-pulse').addEventListener('click', () => { restartFeed(); updateMeasured(); });
+
+    function layoutPanels() {
+      const bottom = document.querySelector('.top-bar').getBoundingClientRect().bottom;
+      document.documentElement.style.setProperty('--panel-top', `${Math.round(bottom + 10)}px`);
+    }
+    layoutPanels();
+    window.addEventListener('resize', layoutPanels);
+
+    $('btn-panels').addEventListener('click', () => {
+      const hidden = document.body.classList.toggle('panels-hidden');
+      $('btn-panels').textContent = hidden ? 'Mostrar paneles' : 'Ocultar paneles';
+    });
+
+    // =========================================================================
+    // 2.4 PANEL DE GRÁFICAS EN TIEMPO REAL (#charts-modal)
+    // =========================================================================
+    const chartsModal = $('charts-modal');
+    const cTromp = $('canvas-tromp');
+    const cStokes = $('canvas-stokes');
+    const cTimeline = $('canvas-timeline');
+    const cHistOut = $('canvas-hist-out');
+
+    let seriesClock = 0;
+    let chartRange = 'all';
+    let savedRun = null;
+
+    function fitCanvas(canvas) {
+      const rect = canvas.parentElement.getBoundingClientRect();
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      const w = Math.max(200, Math.round(rect.width));
+      const h = Math.max(120, Math.round(rect.height));
+      if (canvas.width !== w * dpr || canvas.height !== h * dpr) {
+        canvas.width = w * dpr;
+        canvas.height = h * dpr;
+      }
+      const ctx = canvas.getContext('2d');
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      return { ctx, W: w, H: h };
+    }
+
+    // ---- Interactividad: cursor (o dedo) sobre las gráficas -> cruz guía + tooltip con valores exactos ----
+    const tipEl = document.createElement('div');
+    tipEl.id = 'chart-tip';
+    document.body.appendChild(tipEl);
+    const hoverPos = new Map();   // canvas -> { x, y (px del canvas), cx, cy (px de ventana) }
+    let tipOwner = null;
+
+    function hideTip() { tipEl.style.display = 'none'; tipOwner = null; }
+    function showTip(html, cx, cy, owner) {
+      tipEl.innerHTML = html;
+      tipEl.style.display = 'block';
+      tipOwner = owner;
+      const w = tipEl.offsetWidth, h = tipEl.offsetHeight;
+      let left = cx + 14, top = cy + 14;
+      if (left + w > window.innerWidth - 8) left = cx - w - 14;
+      if (top + h > window.innerHeight - 8) top = cy - h - 14;
+      tipEl.style.left = `${Math.max(8, left)}px`;
+      tipEl.style.top = `${Math.max(8, top)}px`;
+    }
+    // Se llama al final de cada draw*: dibuja el overlay del cursor y muestra/oculta el tooltip
+    function runOverlay(canvas, fn) {
+      const m = hoverPos.get(canvas);
+      const html = (m && fn) ? fn(m) : null;
+      if (html) showTip(html, m.cx, m.cy, canvas);
+      else if (tipOwner === canvas) hideTip();
+    }
+    function drawCross(ctx, x, y, box, color) {
+      ctx.save();
+      ctx.strokeStyle = 'rgba(248, 250, 252, 0.55)';
+      ctx.lineWidth = 1;
+      ctx.setLineDash([3, 3]);
+      ctx.beginPath();
+      ctx.moveTo(x, box.padT); ctx.lineTo(x, box.padT + box.ph);
+      if (y !== null) { ctx.moveTo(box.padL, y); ctx.lineTo(box.padL + box.pw, y); }
+      ctx.stroke();
+      ctx.setLineDash([]);
+      if (y !== null) {
+        ctx.fillStyle = color; ctx.strokeStyle = '#0b1120'; ctx.lineWidth = 2;
+        ctx.beginPath(); ctx.arc(x, y, 5, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+      }
+      ctx.restore();
+    }
+    const inBox = (m, b) => m.x >= b.padL && m.x <= b.padL + b.pw && m.y >= b.padT && m.y <= b.padT + b.ph;
+    const sw = c => `<span class="sw" style="background:${c}"></span>`;
+
+    function computeBuckets(dMin = 0, dMax = 55, bins = 15) {
+      const step = (dMax - dMin) / bins;
+      const bucket = Array.from({ length: bins }, () => ({ tot: 0, cap: 0, c0: 0, c1: 0, c2: 0 }));
+      for (const ev of sim.events) {
+        const b = bucket[Math.max(0, Math.min(bins - 1, Math.floor((ev.d - dMin) / step)))];
+        b.tot++;
+        if (ev.outlet === 0) { b.c0++; b.cap++; }
+        else if (ev.outlet === 1) { b.c1++; b.cap++; }
+        else { b.c2++; }
+      }
+      return { dMin, dMax, bins, step, bucket };
+    }
+
+    function drawTrompChart() {
+      const { ctx, W, H } = fitCanvas(cTromp);
+      ctx.clearRect(0, 0, W, H);
+      const padL = 42, padR = 16, padT = 14, padB = 28;
+      const pw = W - padL - padR, ph = H - padT - padB;
+      const dMin = 0, dMax = 55;
+      const xOf = d => padL + ((d - dMin) / (dMax - dMin)) * pw;
+      const yOf = p => padT + (1 - p) * ph;
+
+      ctx.strokeStyle = 'rgba(148, 163, 184, 0.16)';
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      [0, 0.25, 0.5, 0.75, 1].forEach(p => { const y = yOf(p); ctx.moveTo(padL, y); ctx.lineTo(padL + pw, y); });
+      [0, 10, 20, 30, 40, 50].forEach(d => { const x = xOf(d); ctx.moveTo(x, padT); ctx.lineTo(x, padT + ph); });
+      ctx.stroke();
+
+      const dpc = sim.model.dpc_um;
+      ctx.strokeStyle = 'rgba(248, 250, 252, 0.35)';
+      ctx.setLineDash([4, 4]);
+      ctx.beginPath();
+      ctx.moveTo(padL, yOf(0.5)); ctx.lineTo(padL + pw, yOf(0.5));
+      if (dpc <= dMax) {
+        ctx.moveTo(xOf(dpc), padT); ctx.lineTo(xOf(dpc), padT + ph);
+      }
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      if (savedRun) {
+        ctx.strokeStyle = '#94a3b8';
+        ctx.lineWidth = 1.8;
+        ctx.setLineDash([6, 3]);
+        ctx.beginPath();
+        for (let i = 0; i <= 80; i++) {
+          const dp = dMin + (i / 80) * (dMax - dMin);
+          const eta = dp <= 0.05 ? 0 : 1.0 / (1.0 + Math.pow(savedRun.dpc / dp, 2));
+          const x = xOf(dp), y = yOf(eta);
+          if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+        }
+        ctx.stroke();
+        ctx.setLineDash([]);
+      }
+
+      ctx.strokeStyle = '#38bdf8';
+      ctx.lineWidth = 2.2;
+      ctx.beginPath();
+      for (let i = 0; i <= 80; i++) {
+        const dp = dMin + (i / 80) * (dMax - dMin);
+        const eta = dp <= 0.05 ? 0 : 1.0 / (1.0 + Math.pow(dpc / dp, 2));
+        const x = xOf(dp), y = yOf(eta);
+        if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+      }
+      ctx.stroke();
+
+      const { bins, step, bucket } = computeBuckets(dMin, dMax, 14);
+      ctx.strokeStyle = '#f59e0b';
+      ctx.fillStyle = '#f59e0b';
+      ctx.lineWidth = 2.2;
+      ctx.beginPath();
+      let started = false;
+      const pts = [];
+      for (let i = 0; i < bins; i++) {
+        if (bucket[i].tot < 1) continue;
+        const x = xOf(dMin + (i + 0.5) * step);
+        const y = yOf(bucket[i].cap / bucket[i].tot);
+        pts.push([x, y]);
+        if (!started) { ctx.moveTo(x, y); started = true; } else ctx.lineTo(x, y);
+      }
+      if (started) ctx.stroke();
+      pts.forEach(([x, y]) => { ctx.beginPath(); ctx.arc(x, y, 3.2, 0, Math.PI * 2); ctx.fill(); });
+
+      ctx.fillStyle = '#94a3b8'; ctx.font = '10px sans-serif'; ctx.textAlign = 'right'; ctx.textBaseline = 'middle';
+      [0, 50, 100].forEach(p => ctx.fillText(`${p}%`, padL - 6, yOf(p / 100)));
+      ctx.textAlign = 'center'; ctx.textBaseline = 'top';
+      [0, 10, 20, 30, 40, 50].forEach(d => ctx.fillText(`${d}`, xOf(d), padT + ph + 5));
+      ctx.fillStyle = '#cbd5e1'; ctx.fillText('Diámetro de partícula dp (µm)', padL + pw / 2, padT + ph + 16);
+
+      const eta20 = 100.0 / (1.0 + Math.pow(dpc / 20.0, 2));
+      const eta40 = 100.0 / (1.0 + Math.pow(dpc / 40.0, 2));
+      $('tromp-d50').innerHTML =
+        `Corte <span class="msym">d<sub>pc</sub></span> = <b>${dpc.toFixed(2)} µm</b> · <span class="msym">&eta;</span>(20 µm) = <b>${eta20.toFixed(1)}%</b> · <span class="msym">&eta;</span>(40 µm) = <b>${eta40.toFixed(1)}%</b>`;
+
+      const box = { padL, padT, pw, ph };
+      runOverlay(cTromp, m => {
+        if (!inBox(m, box)) return null;
+        const dp = Math.max(0.05, dMin + ((m.x - padL) / pw) * (dMax - dMin));
+        const eta = 1.0 / (1.0 + Math.pow(dpc / dp, 2));
+        drawCross(ctx, xOf(dp), yOf(eta), box, '#38bdf8');
+        const bi = Math.min(bins - 1, Math.max(0, Math.floor((dp - dMin) / step)));
+        const b = bucket[bi];
+        const lo = (dMin + bi * step).toFixed(1), hi = (dMin + (bi + 1) * step).toFixed(1);
+        let h = `<div class="tip-h">d<sub>p</sub> = ${dp.toFixed(1)} µm &nbsp;(${(dp / dpc).toFixed(2)}·d<sub>pc</sub>)</div>` +
+          `${sw('#38bdf8')}Modelo Lapple: <b>${(eta * 100).toFixed(1)}%</b>`;
+        h += b.tot
+          ? `<br>${sw('#f59e0b')}Medido [${lo}–${hi}] µm: <b>${(100 * b.cap / b.tot).toFixed(0)}%</b> (${b.cap}/${b.tot})`
+          : `<br>${sw('#f59e0b')}Medido [${lo}–${hi}] µm: sin datos`;
+        if (savedRun) h += `<br>${sw('#94a3b8')}Corrida guardada: <b>${(100 / (1 + Math.pow(savedRun.dpc / dp, 2))).toFixed(1)}%</b>`;
+        return h;
+      });
+    }
+
+    function drawStokesChart() {
+      const { ctx, W, H } = fitCanvas(cStokes);
+      ctx.clearRect(0, 0, W, H);
+      const padL = 44, padR = 16, padT = 14, padB = 28;
+      const pw = W - padL - padR, ph = H - padT - padB;
+      const dMin = 0, dMax = 50;
+
+      const uMax = Math.max(4.0, SIM.particleKinematics(dMax * 1e-6, sim.state, sim.model).ut_r * 1.1);
+      const xOf = d => padL + ((d - dMin) / (dMax - dMin)) * pw;
+      const yOf = u => padT + (1 - Math.max(0, Math.min(1, u / uMax))) * ph;
+
+      ctx.strokeStyle = 'rgba(148, 163, 184, 0.16)'; ctx.lineWidth = 1; ctx.beginPath();
+      for (let k = 0; k <= 4; k++) { const y = padT + (k / 4) * ph; ctx.moveTo(padL, y); ctx.lineTo(padL + pw, y); }
+      [0, 10, 20, 30, 40, 50].forEach(d => { const x = xOf(d); ctx.moveTo(x, padT); ctx.lineTo(x, padT + ph); });
+      ctx.stroke();
+
+      ctx.strokeStyle = '#38bdf8'; ctx.lineWidth = 2.4; ctx.beginPath();
+      for (let i = 0; i <= 60; i++) {
+        const dp = dMin + (i / 60) * (dMax - dMin);
+        const u = SIM.particleKinematics(dp * 1e-6, sim.state, sim.model).ut_r;
+        const x = xOf(dp), y = yOf(u);
+        if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+      }
+      ctx.stroke();
+
+      [{ d: 20, col: '#f59e0b' }, { d: 40, col: '#4ade80' }].forEach(pt => {
+        const u = SIM.particleKinematics(pt.d * 1e-6, sim.state, sim.model).ut_r;
+        ctx.fillStyle = pt.col;
+        ctx.beginPath();
+        ctx.arc(xOf(pt.d), yOf(u), 4.5, 0, Math.PI * 2);
+        ctx.fill();
+      });
+
+      ctx.fillStyle = '#94a3b8'; ctx.font = '10px sans-serif'; ctx.textAlign = 'right'; ctx.textBaseline = 'middle';
+      [0, 0.5, 1].forEach(f => ctx.fillText(`${(f * uMax).toFixed(1)}`, padL - 6, padT + (1 - f) * ph));
+      ctx.textAlign = 'center'; ctx.textBaseline = 'top';
+      [0, 10, 20, 30, 40, 50].forEach(d => ctx.fillText(`${d}`, xOf(d), padT + ph + 5));
+      ctx.fillStyle = '#cbd5e1'; ctx.fillText('Diámetro dp (µm) vs Velocidad radial ut,r (m/s)', padL + pw / 2, padT + ph + 16);
+
+      const box = { padL, padT, pw, ph };
+      runOverlay(cStokes, m => {
+        if (!inBox(m, box)) return null;
+        const dp = Math.max(0.1, dMin + ((m.x - padL) / pw) * (dMax - dMin));
+        const k = SIM.particleKinematics(dp * 1e-6, sim.state, sim.model);
+        drawCross(ctx, xOf(dp), yOf(k.ut_r), box, '#38bdf8');
+        let h = `<div class="tip-h">d<sub>p</sub> = ${dp.toFixed(1)} µm</div>` +
+          `${sw('#38bdf8')}u<sub>t,r</sub> (pared): <b>${k.ut_r.toFixed(2)} m/s</b><br>` +
+          `u<sub>t,g</sub> (gravedad): <b>${(k.ut_g * 100).toFixed(2)} cm/s</b><br>` +
+          `u<sub>t,r</sub>/u<sub>t,g</sub> = <b>${k.G_eff.toFixed(1)}</b> &nbsp;·&nbsp; Re<sub>p</sub> = <b>${k.Rep.toFixed(2)}</b>`;
+        if (sim.state.reCorrection) h += `<br>Stokes puro: ${k.ut_r_stokes.toFixed(2)} m/s`;
+        else if (k.Rep > 1) h += `<br><span style="color:#fbbf24">Re<sub>p</sub> &gt; 1: Stokes sobrestima (activa Schiller-Naumann)</span>`;
+        return h;
+      });
+    }
+
+    function drawTimelineChart() {
+      const { ctx, W, H } = fitCanvas(cTimeline);
+      ctx.clearRect(0, 0, W, H);
+      const padL = 42, padR = 16, padT = 14, padB = 28;
+      const pw = W - padL - padR, ph = H - padT - padB;
+      const yOf = p => padT + (1 - Math.max(0, Math.min(1, p))) * ph;
+
+      ctx.strokeStyle = 'rgba(148, 163, 184, 0.16)'; ctx.lineWidth = 1; ctx.beginPath();
+      [0, 0.25, 0.5, 0.75, 1].forEach(p => { const y = yOf(p); ctx.moveTo(padL, y); ctx.lineTo(padL + pw, y); });
+      ctx.stroke();
+
+      let data = timeSeries;
+      if (chartRange !== 'all' && timeSeries.length) {
+        const tEnd = timeSeries[timeSeries.length - 1].t;
+        data = timeSeries.filter(pt => pt.t >= tEnd - chartRange);
+      }
+
+      if (data.length >= 2) {
+        const tMin = data[0].t, tMax = Math.max(tMin + 10, data[data.length - 1].t);
+        const xOf = t => padL + ((t - tMin) / (tMax - tMin)) * pw;
+
+        const plotKey = (getter, color, width) => {
+          ctx.strokeStyle = color; ctx.lineWidth = width; ctx.beginPath();
+          data.forEach((pt, idx) => {
+            const x = xOf(pt.t), y = yOf(getter(pt));
+            if (idx === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+          });
+          ctx.stroke();
+        };
+
+        plotKey(p => p.f0, '#f59e0b', 2.0);
+        plotKey(p => p.f1, '#06b6d4', 2.0);
+        plotKey(p => p.f2, '#ec4899', 2.0);
+        plotKey(p => p.eff, '#4ade80', 2.6);
+
+        ctx.fillStyle = '#94a3b8'; ctx.font = '10px sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'top';
+        for (let k = 0; k <= 4; k++) {
+          const tVal = tMin + (k / 4) * (tMax - tMin);
+          ctx.fillText(`${Math.round(tVal)}s`, xOf(tVal), padT + ph + 5);
+        }
+
+        const box = { padL, padT, pw, ph };
+        runOverlay(cTimeline, m => {
+          if (!inBox(m, box)) return null;
+          const tHover = tMin + ((m.x - padL) / pw) * (tMax - tMin);
+          let best = data[0];
+          for (const pt of data) if (Math.abs(pt.t - tHover) < Math.abs(best.t - tHover)) best = pt;
+          const x = xOf(best.t);
+          drawCross(ctx, x, null, box, '#fff');
+          [[best.f0, '#f59e0b'], [best.f1, '#06b6d4'], [best.f2, '#ec4899'], [best.eff, '#4ade80']].forEach(([v, c]) => {
+            ctx.fillStyle = c; ctx.strokeStyle = '#0b1120'; ctx.lineWidth = 2;
+            ctx.beginPath(); ctx.arc(x, yOf(v), 4.5, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+          });
+          return `<div class="tip-h">t = ${best.t.toFixed(1)} s</div>` +
+            `${sw('#f59e0b')}Tolva alta (gruesos): <b>${(best.f0 * 100).toFixed(1)}%</b><br>` +
+            `${sw('#06b6d4')}Tolva baja (medios/finos): <b>${(best.f1 * 100).toFixed(1)}%</b><br>` +
+            `${sw('#ec4899')}Fuga vortex finder: <b>${(best.f2 * 100).toFixed(1)}%</b><br>` +
+            `${sw('#4ade80')}Eficiencia total &eta;: <b>${(best.eff * 100).toFixed(1)}%</b>`;
+        });
+      } else {
+        ctx.fillStyle = '#64748b'; ctx.font = '12px sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+        ctx.fillText('Pulsa ▶ Iniciar para registrar la evolución temporal de captura…', padL + pw / 2, padT + ph / 2);
+        runOverlay(cTimeline, null);
+      }
+
+      ctx.fillStyle = '#94a3b8'; ctx.font = '10px sans-serif'; ctx.textAlign = 'right'; ctx.textBaseline = 'middle';
+      [0, 50, 100].forEach(p => ctx.fillText(`${p}%`, padL - 6, yOf(p / 100)));
+      ctx.fillStyle = '#cbd5e1'; ctx.textAlign = 'center'; ctx.textBaseline = 'top';
+      ctx.fillText('Tiempo de operación (s)', padL + pw / 2, padT + ph + 16);
+    }
+
+    function drawHistOutChart() {
+      const { ctx, W, H } = fitCanvas(cHistOut);
+      ctx.clearRect(0, 0, W, H);
+      const padL = 42, padR = 16, padT = 14, padB = 28;
+      const pw = W - padL - padR, ph = H - padT - padB;
+      const { dMin, dMax, bins, bucket } = computeBuckets(0, 55, 15);
+      const maxC = Math.max(1, ...bucket.map(b => b.tot));
+      const yOf = c => padT + (1 - c / maxC) * ph;
+      const bw = pw / bins;
+
+      const cols = ['#f59e0b', '#06b6d4', '#ec4899'];
+      bucket.forEach((b, i) => {
+        let acc = 0;
+        [b.c0, b.c1, b.c2].forEach((c, k) => {
+          if (!c) return;
+          ctx.fillStyle = cols[k];
+          ctx.fillRect(padL + i * bw + 2, yOf(acc + c), bw - 4, yOf(acc) - yOf(acc + c));
+          acc += c;
+        });
+      });
+
+      ctx.fillStyle = '#94a3b8'; ctx.font = '10px sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'top';
+      [0, 10, 20, 30, 40, 50].forEach(d => ctx.fillText(`${d}`, padL + ((d - dMin) / (dMax - dMin)) * pw, padT + ph + 5));
+      ctx.fillStyle = '#cbd5e1'; ctx.fillText('Diámetro dp (µm) · Partículas por corriente', padL + pw / 2, padT + ph + 16);
+      $('hist-out-note').textContent = `Últimas ${sim.events.length} partículas medidas.`;
+
+      const box = { padL, padT, pw, ph };
+      runOverlay(cHistOut, m => {
+        if (!inBox(m, box)) return null;
+        const i = Math.min(bins - 1, Math.max(0, Math.floor((m.x - padL) / bw)));
+        const b = bucket[i];
+        const step = (dMax - dMin) / bins;
+        ctx.save();
+        ctx.strokeStyle = '#f8fafc'; ctx.lineWidth = 1.5;
+        ctx.strokeRect(padL + i * bw + 1, yOf(b.tot), bw - 2, Math.max(1, yOf(0) - yOf(b.tot)));
+        ctx.restore();
+        const pc = c => b.tot ? ` (${Math.round(100 * c / b.tot)}%)` : '';
+        return `<div class="tip-h">${(dMin + i * step).toFixed(1)} – ${(dMin + (i + 1) * step).toFixed(1)} µm &nbsp;·&nbsp; ${b.tot} partículas</div>` +
+          `${sw('#f59e0b')}Tolva alta: <b>${b.c0}</b>${pc(b.c0)}<br>` +
+          `${sw('#06b6d4')}Tolva baja: <b>${b.c1}</b>${pc(b.c1)}<br>` +
+          `${sw('#ec4899')}Fuga vortex: <b>${b.c2}</b>${pc(b.c2)}` +
+          (b.tot ? `<br>Captura del intervalo: <b>${Math.round(100 * b.cap / b.tot)}%</b>` : '');
+      });
+    }
+
+    function updateConfusion() {
+      const M = [[0, 0, 0], [0, 0, 0], [0, 0, 0]];
+      for (const ev of sim.events) if (M[ev.cls] && M[ev.cls][ev.outlet] !== undefined) M[ev.cls][ev.outlet]++;
+      const names = ['Gruesas', 'Medias', 'Finas'], outs = ['Tolva Alta', 'Tolva Baja', 'Fuga Vortex'];
+      let tot = 0;
+      let html = '<table class="confusion"><thead><tr><th>Clase ↓ / Destino →</th>' +
+        outs.map(o => `<th>${o}</th>`).join('') + '<th>Captura</th></tr></thead><tbody>';
+      M.forEach((row, i) => {
+        const rs = row.reduce((a, b) => a + b, 0);
+        const cap = row[0] + row[1];
+        html += `<tr><th>${names[i]}</th>` + row.map((c, j) =>
+          `<td class="${c === 0 ? 'zero' : (i === j ? 'ok' : 'err')}">${c}</td>`).join('') +
+          `<td class="rate">${rs ? Math.round(100 * cap / rs) + ' %' : '—'}</td></tr>`;
+        tot += rs;
+      });
+      $('confusion-box').innerHTML = html + '</tbody></table>';
+      $('confusion-note').textContent = tot
+        ? `Total analizadas: ${tot} partículas. La columna "Captura" muestra el porcentaje retenido en la tolva para cada fracción.`
+        : 'Esperando partículas…';
+    }
+
+    function updateLiveChartsModal() {
+      if (!chartsModal.classList.contains('open')) return;
+      const st = sim.stats(), m = sim.model;
+      $('chart-kpi-n').textContent = `${st.n}`;
+      $('chart-kpi-state').textContent = st.steady ? 'Régimen estacionario' : `Muestreando (${Math.round(st.elapsed)} s)`;
+      $('chart-kpi-eff').textContent = st.n >= 10 ? pct(st.efficiency) : '—';
+      $('chart-kpi-cuts').textContent = `${m.dpc_um.toFixed(2)} µm`;
+      $('chart-kpi-vf').textContent = `${m.dP_Pa.toFixed(0)} Pa · ${m.G_wall.toFixed(0)}g`;
+      $('chart-kpi-re').textContent = `Aire a ${sim.state.T_C} °C (N_e = ${m.Ne.toFixed(1)})`;
+
+      drawTrompChart(); drawStokesChart(); drawTimelineChart(); drawHistOutChart(); updateConfusion();
+    }
+
+    [[cTromp, drawTrompChart], [cStokes, drawStokesChart], [cTimeline, drawTimelineChart], [cHistOut, drawHistOutChart]]
+      .forEach(([canvas, redraw]) => {
+        const move = e => {
+          const r = canvas.getBoundingClientRect();
+          hoverPos.set(canvas, { x: e.clientX - r.left, y: e.clientY - r.top, cx: e.clientX, cy: e.clientY });
+          redraw();
+        };
+        const leave = () => { hoverPos.delete(canvas); redraw(); if (tipOwner === canvas) hideTip(); };
+        canvas.addEventListener('pointermove', move);
+        canvas.addEventListener('pointerdown', move);
+        canvas.addEventListener('pointerleave', leave);
+        canvas.addEventListener('pointercancel', leave);
+        canvas.style.touchAction = 'pan-y';
+      });
+
+    document.querySelectorAll('.range-toggle .mini').forEach(b => b.addEventListener('click', () => {
+      chartRange = b.dataset.range === 'all' ? 'all' : Number(b.dataset.range);
+      document.querySelectorAll('.range-toggle .mini').forEach(x => x.classList.toggle('active', x === b));
+      updateLiveChartsModal();
+    }));
+
+    $('btn-save-run').addEventListener('click', () => {
+      const s = sim.state, m = sim.model;
+      savedRun = { dpc: m.dpc_um };
+      $('lg-saved-txt').textContent = `Guardada: ${m.fam.name}, vi=${s.vi} m/s, dpc=${m.dpc_um.toFixed(2)} µm`;
+      $('lg-saved').style.display = 'inline-flex';
+      $('btn-clear-run').style.display = '';
+      updateLiveChartsModal();
+    });
+    $('btn-clear-run').addEventListener('click', () => {
+      savedRun = null;
+      $('lg-saved').style.display = 'none';
+      $('btn-clear-run').style.display = 'none';
+      updateLiveChartsModal();
+    });
+
+    $('btn-open-charts').addEventListener('click', () => { chartsModal.classList.add('open'); updateLiveChartsModal(); });
+    $('btn-close-charts').addEventListener('click', () => { chartsModal.classList.remove('open'); });
+    $('btn-reset-charts').addEventListener('click', () => {
+      timeSeries.length = 0; seriesClock = 0; restartFeed(); updateMeasured(); updateLiveChartsModal();
+    });
+
+    $('btn-export-csv').addEventListener('click', () => {
+      const s = sim.state, m = sim.model;
+      const rows = [
+        '# Simulador 3D de Separador Ciclonico',
+        `# Familia,${m.fam.name}`, `# Dc_m,${s.Dc}`, `# vi_ms,${s.vi}`, `# T_C,${s.T_C}`, `# rho_p,${s.rho_p}`,
+        `# dpc_um,${m.dpc_um.toFixed(3)}`, `# dP_Pa,${m.dP_Pa.toFixed(2)}`,
+        't_s,dp_um,clase,destino'
+      ];
+      const outs = ['Tolva_Alta', 'Tolva_Baja', 'Vortex_Finder'];
+      for (const ev of sim.events) {
+        rows.push([ev.t.toFixed(2), ev.d.toFixed(2), ev.cls, outs[ev.outlet]].join(','));
+      }
+      const blob = new Blob(['\ufeff' + rows.join('\r\n')], { type: 'text/csv;charset=utf-8' });
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = 'ciclon-datos.csv';
+      a.click();
+    });
+
+    $('btn-export-png').addEventListener('click', () => {
+      const out = document.createElement('canvas');
+      out.width = 1100; out.height = 560;
+      const c = out.getContext('2d');
+      c.fillStyle = '#0b1120'; c.fillRect(0, 0, out.width, out.height);
+      c.fillStyle = '#38bdf8'; c.font = 'bold 18px sans-serif';
+      c.fillText(`Separador Ciclónico (${sim.model.fam.name}) · Dc=${sim.state.Dc}m · vi=${sim.state.vi}m/s · dpc=${sim.model.dpc_um.toFixed(2)}µm`, 24, 32);
+      c.drawImage(cTromp, 20, 50, 520, 230);
+      c.drawImage(cStokes, 560, 50, 520, 230);
+      c.drawImage(cTimeline, 20, 300, 1060, 240);
+      out.toBlob(b => {
+        if (!b) return;
+        const a = document.createElement('a');
+        a.href = URL.createObjectURL(b);
+        a.download = 'ciclon-graficas.png';
+        a.click();
+      });
+    });
+
+    // =========================================================================
+    // 2.5 ESCÁNER GRANULOMÉTRICO POR CÁMARA MÓVIL (#scanner-modal)
+    // =========================================================================
+    const scannerModal = $('scanner-modal');
+    const scanVideo = $('scan-video');
+    const scanCanvas = $('scan-canvas');
+    const scanCtx = scanCanvas.getContext('2d', { willReadFrequently: true });
+    const histCanvas = $('hist-canvas');
+    const histCtx = histCanvas.getContext('2d');
+
+    const bufferCanvas = document.createElement('canvas');
+    bufferCanvas.width = 320; bufferCanvas.height = 240;
+    const bufferCtx = bufferCanvas.getContext('2d', { willReadFrequently: true });
+
+    let activeStream = null;
+    let sourceType = 'synthetic';
+    let isFrozen = false;
+    let loadedPhoto = null;
+    let synthParticles = [];
+    let currentPrescription = null;
+
+    fillMaterialSelect($('select-scan-rho'));
+    $('select-scan-rho').value = '2650';
+
+    function buildSyntheticSample() {
+      synthParticles = [];
+      let tries = 0;
+      while (synthParticles.length < 55 && tries < 700) {
+        tries++;
+        const rPx = 2.6 + Math.pow(Math.random(), 1.35) * 9.5;
+        const x = 32 + Math.random() * (320 - 64);
+        const y = 26 + Math.random() * (240 - 52);
+        let overlap = false;
+        for (const g of synthParticles) {
+          if (Math.hypot(x - g.x, y - g.y) < rPx + g.rPx + 4) { overlap = true; break; }
+        }
+        if (!overlap) {
+          const pts = [];
+          const nv = 9;
+          const aspect = 0.75 + Math.random() * 0.25;
+          const rot = Math.random() * Math.PI;
+          for (let k = 0; k < nv; k++) {
+            const a = (k / nv) * Math.PI * 2;
+            const r = rPx * (0.85 + Math.random() * 0.25);
+            pts.push([Math.cos(a) * r, Math.sin(a) * r * aspect]);
+          }
+          synthParticles.push({ x, y, rPx, rot, pts, tone: 25 + Math.floor(Math.random() * 35) });
+        }
+      }
+    }
+    buildSyntheticSample();
+
+    function captureFrameToBuffer() {
+      const W = bufferCanvas.width, H = bufferCanvas.height;
+      if (sourceType === 'camera' && scanVideo.readyState >= 2) {
+        bufferCtx.drawImage(scanVideo, 0, 0, W, H);
+      } else if (sourceType === 'photo' && loadedPhoto) {
+        bufferCtx.drawImage(loadedPhoto, 0, 0, W, H);
+      } else {
+        const g = bufferCtx.createRadialGradient(W / 2, H / 2, 15, W / 2, H / 2, 185);
+        g.addColorStop(0, '#f8fafc');
+        g.addColorStop(1, '#cbd5e1');
+        bufferCtx.fillStyle = g;
+        bufferCtx.fillRect(0, 0, W, H);
+
+        for (const p of synthParticles) {
+          bufferCtx.save();
+          bufferCtx.translate(p.x, p.y);
+          bufferCtx.rotate(p.rot);
+          bufferCtx.beginPath();
+          p.pts.forEach((pt, idx) => idx === 0 ? bufferCtx.moveTo(pt[0], pt[1]) : bufferCtx.lineTo(pt[0], pt[1]));
+          bufferCtx.closePath();
+          bufferCtx.fillStyle = `rgb(${p.tone}, ${p.tone + 6}, ${p.tone + 12})`;
+          bufferCtx.fill();
+          bufferCtx.restore();
+        }
+      }
+    }
+
+    function otsuThreshold() {
+      if (!isFrozen) captureFrameToBuffer();
+      const W = bufferCanvas.width, H = bufferCanvas.height;
+      const d = bufferCtx.getImageData(0, 0, W, H).data;
+      const hist = new Array(256).fill(0);
+      let total = 0;
+      for (let y = Math.floor(H * 0.08); y < Math.floor(H * 0.92); y++) {
+        for (let x = Math.floor(W * 0.08); x < Math.floor(W * 0.92); x++) {
+          const i = (y * W + x) * 4;
+          hist[Math.round(0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2])]++;
+          total++;
+        }
+      }
+      let sumAll = 0;
+      for (let t = 0; t < 256; t++) sumAll += t * hist[t];
+      let wB = 0, sumB = 0, best = 0, bestT = 128;
+      for (let t = 0; t < 256; t++) {
+        wB += hist[t];
+        if (!wB) continue;
+        const wF = total - wB;
+        if (!wF) break;
+        sumB += t * hist[t];
+        const mB = sumB / wB, mF = (sumAll - sumB) / wF;
+        const between = wB * wF * (mB - mF) * (mB - mF);
+        if (between > best) { best = between; bestT = t; }
+      }
+      return bestT;
+    }
+
+    function analyzeParticlesFrame() {
+      if (!isFrozen) captureFrameToBuffer();
+      const W = bufferCanvas.width, H = bufferCanvas.height;
+      const img = bufferCtx.getImageData(0, 0, W, H);
+      const d = img.data;
+
+      const fov_mm = parseFloat($('slider-scan-fov').value);
+      const thresh = parseInt($('slider-scan-thresh').value, 10);
+      const darkSolids = $('chk-scan-dark').checked;
+      const rho_p = parseFloat($('slider-scan-rho').value);
+
+      const x0 = Math.floor(W * 0.08), x1 = Math.floor(W * 0.92);
+      const y0 = Math.floor(H * 0.08), y1 = Math.floor(H * 0.92);
+      const roiW = x1 - x0;
+      const umPerPx = (fov_mm * 1000) / roiW;
+
+      const bin = new Uint8Array(W * H);
+      for (let y = y0; y < y1; y++) {
+        for (let x = x0; x < x1; x++) {
+          const i = (y * W + x) * 4;
+          const lum = 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2];
+          if (darkSolids ? (lum < thresh) : (lum > thresh)) bin[y * W + x] = 1;
+        }
+      }
+
+      const seen = new Uint8Array(W * H);
+      const qx = new Int16Array(W * H);
+      const qy = new Int16Array(W * H);
+      const grains = [];
+
+      for (let y = y0 + 1; y < y1 - 1; y++) {
+        for (let x = x0 + 1; x < x1 - 1; x++) {
+          const idx = y * W + x;
+          if (bin[idx] && !seen[idx]) {
+            let head = 0, tail = 0;
+            qx[tail] = x; qy[tail] = y; tail++;
+            seen[idx] = 1;
+            let area = 0, perim = 0, sx = 0, sy = 0, border = false;
+            while (head < tail) {
+              const cx = qx[head], cy = qy[head]; head++;
+              area++; sx += cx; sy += cy;
+              if (cx <= x0 + 1 || cx >= x1 - 2 || cy <= y0 + 1 || cy >= y1 - 2) border = true;
+              const nbs = [[cx + 1, cy], [cx - 1, cy], [cx, cy + 1], [cx, cy - 1]];
+              let edge = false;
+              for (let k = 0; k < 4; k++) {
+                const nx = nbs[k][0], ny = nbs[k][1], nIdx = ny * W + nx;
+                if (!bin[nIdx]) edge = true;
+                else if (!seen[nIdx]) { seen[nIdx] = 1; qx[tail] = nx; qy[tail] = ny; tail++; }
+              }
+              if (edge) perim++;
+            }
+            if (!border && area >= 8 && area <= 2600) {
+              const rPx = Math.sqrt(area / Math.PI);
+              const dp_um = 2 * rPx * umPerPx;
+              const psi = Math.min(1.0, Math.max(0.45, (4 * Math.PI * area) / Math.pow(Math.max(1, perim * 1.12), 2)));
+              grains.push({ cx: sx / area, cy: sy / area, rPx, dp_um, psi });
+            }
+          }
+        }
+      }
+
+      const sorted = grains.map(g => g.dp_um).sort((a, b) => a - b);
+      const N = sorted.length;
+      const pctVal = q => N ? sorted[Math.min(N - 1, Math.floor(q * N))] : 0;
+      const d10 = pctVal(0.10), d33 = pctVal(0.33), d50 = pctVal(0.50), d67 = pctVal(0.67), d90 = pctVal(0.90);
+      const meanPsi = N ? (grains.reduce((s, g) => s + g.psi, 0) / N) : 0.85;
+      let d50mass = 0;
+      if (N) {
+        const tot = sorted.reduce((s, v) => s + v * v * v, 0);
+        let acc = 0;
+        for (const v of sorted) { acc += v * v * v; if (acc >= 0.5 * tot) { d50mass = v; break; } }
+      }
+
+      scanCtx.drawImage(bufferCanvas, 0, 0, scanCanvas.width, scanCanvas.height);
+      const sx = scanCanvas.width / W, sy = scanCanvas.height / H;
+      scanCtx.strokeStyle = 'rgba(56, 189, 248, 0.8)';
+      scanCtx.lineWidth = 1.5;
+      scanCtx.setLineDash([6, 4]);
+      scanCtx.strokeRect(x0 * sx, y0 * sy, roiW * sx, (y1 - y0) * sy);
+      scanCtx.setLineDash([]);
+
+      grains.forEach((g, idx) => {
+        const color = g.dp_um >= d67 ? '#f59e0b' : (g.dp_um >= d33 ? '#06b6d4' : '#ec4899');
+        scanCtx.beginPath();
+        scanCtx.arc(g.cx * sx, g.cy * sy, g.rPx * sx + 1.5, 0, Math.PI * 2);
+        scanCtx.strokeStyle = color;
+        scanCtx.lineWidth = 2;
+        scanCtx.stroke();
+        if (idx % 4 === 0) {
+          scanCtx.fillStyle = 'rgba(15, 23, 42, 0.88)';
+          scanCtx.fillRect(g.cx * sx + 4, g.cy * sy - 12, 42, 13);
+          scanCtx.fillStyle = color;
+          scanCtx.font = 'bold 10px sans-serif';
+          scanCtx.fillText(`${Math.round(g.dp_um)}µm`, g.cx * sx + 6, g.cy * sy - 2);
+        }
+      });
+
+      // Corrección 4: Inversión analítica de la ecuación de Lapple con factor de esfericidad (d50_eq = d50 * sqrt(psi))
+      // Para capturar >= 90% del tamaño mediano d50_eq: eta = 1 / (1 + (dpc/d50_eq)^2) = 0.90 => dpc_req = d50_eq / 3
+      const d50_eq = d50 * Math.sqrt(meanPsi);
+      const dpc_target = Math.max(2.2, d50_eq / 3.0);
+      const recFamily = d50_eq < 14 ? 'stairmand' : 'lapple';
+      const recDc = d50_eq < 12 ? 0.45 : 0.60;
+      const famObj = SIM.FAMILIES[recFamily];
+      const air = SIM.airProps(sim.state.T_C);
+      const b_rec = famObj.b * recDc;
+      const Ne_rec = (famObj.h + 0.5 * famObj.hc) / famObj.a;
+      const dpc_m_req = dpc_target * 1e-6;
+      const dRho = Math.max(1.0, rho_p - air.rho_g);
+      const vi_exact = (9.0 * air.mu * b_rec) / (2.0 * Math.PI * Ne_rec * dpc_m_req * dpc_m_req * dRho);
+      const recVi = Math.round(Math.min(22.0, Math.max(10.0, vi_exact)) * 2.0) / 2.0;
+
+      $('val-scan-fov').textContent = `${fov_mm.toFixed(2)} mm`;
+      $('val-scan-thresh').textContent = `${thresh}`;
+      $('val-scan-rho').textContent = `${rho_p} kg/m³`;
+      $('scan-material-hint').innerHTML = materialHint(rho_p);
+      $('scan-kpi-n').textContent = `${N}`;
+      $('scan-kpi-scale').textContent = `Resolución: ${umPerPx.toFixed(2)} µm/px`;
+      $('scan-kpi-d50').textContent = N ? `${d50.toFixed(1)} µm` : '—';
+      $('scan-kpi-d1090').innerHTML = N ? `<span class="msym">d<sub>10</sub></span>: ${d10.toFixed(0)} | <span class="msym">d<sub>90</sub></span>: ${d90.toFixed(0)} µm · d<sub>50,masa</sub>: ${d50mass.toFixed(0)} µm` : '—';
+      $('scan-kpi-psi').textContent = N ? meanPsi.toFixed(2) : '—';
+      $('scan-kpi-cuts').textContent = N ? `${dpc_target.toFixed(2)} µm` : '—';
+
+      if (N >= 5) {
+        $('scan-recipe-box').innerHTML = `
+          <strong>Diseño Ciclónico Calculado para la Muestra Escaneada:</strong><br/>
+          • <b>Familia sugerida:</b> ${recFamily === 'stairmand' ? 'Stairmand Alta Eficiencia' : 'Lapple Estándar'} con <b><span class="msym">D<sub>c</sub></span> = ${recDc.toFixed(2)} m</b> (<span class="msym">N<sub>e</sub></span> = ${Ne_rec.toFixed(1)} vueltas).<br/>
+          • <b>Velocidad de entrada calculada por Lapple:</b> Operar a <b><span class="msym">v<sub>i</sub></span> = ${recVi.toFixed(1)} m/s</b> para lograr <span class="msym">d<sub>pc</sub></span> &le; <b>${dpc_target.toFixed(2)} µm</b> (&ge; 90% de captura en <span class="msym">d<sub>50</sub>&radic;&psi;</span> = ${d50_eq.toFixed(1)} µm).<br/>
+          • <b>Morfología:</b> <span class="msym">&psi;</span> = <b>${meanPsi.toFixed(2)}</b> · Densidad asignada: <b>${rho_p} kg/m³</b>.
+        `;
+      }
+
+      const hW = histCanvas.width, hH = histCanvas.height;
+      histCtx.clearRect(0, 0, hW, hH);
+      const minD = 0, maxD = Math.max(40, d90 * 1.15);
+      const bins = 16, step = (maxD - minD) / bins;
+      const counts = new Array(bins).fill(0);
+      for (const v of sorted) counts[Math.max(0, Math.min(bins - 1, Math.floor((v - minD) / step)))]++;
+      const maxC = Math.max(1, ...counts);
+      const bw = (hW - 34) / bins;
+      for (let i = 0; i < bins; i++) {
+        const mid = minD + (i + 0.5) * step;
+        const bh = (counts[i] / maxC) * (hH - 26);
+        histCtx.fillStyle = mid >= d67 ? '#f59e0b' : (mid >= d33 ? '#06b6d4' : '#ec4899');
+        histCtx.fillRect(22 + i * bw + 2, hH - 18 - bh, bw - 4, bh);
+      }
+
+      currentPrescription = {
+        diameters: sorted,
+        sphericity: meanPsi,
+        d10, d50, d90,
+        family: recFamily,
+        Dc: recDc,
+        vi: recVi,
+        rho_p
+      };
+    }
+
+    $('btn-open-scanner').addEventListener('click', () => {
+      scannerModal.classList.add('open');
+      analyzeParticlesFrame();
+    });
+    $('btn-close-scanner').addEventListener('click', () => {
+      scannerModal.classList.remove('open');
+      if (activeStream) { activeStream.getTracks().forEach(t => t.stop()); activeStream = null; }
+      if (sourceType === 'camera') { sourceType = 'synthetic'; isFrozen = false; $('scan-status').textContent = 'Muestra sintética de sílice activa'; }
+    });
+    $('input-cam-file').addEventListener('change', e => {
+      const file = e.target.files && e.target.files[0];
+      if (!file) return;
+      const url = URL.createObjectURL(file);
+      const img = new Image();
+      img.onload = () => {
+        loadedPhoto = img;
+        sourceType = 'photo'; isFrozen = false;
+        $('scan-status').textContent = 'Foto cargada: ' + file.name;
+        analyzeParticlesFrame();
+        URL.revokeObjectURL(url);
+      };
+      img.onerror = () => { $('scan-status').textContent = 'No se pudo leer la imagen'; URL.revokeObjectURL(url); };
+      img.src = url;
+      e.target.value = '';
+    });
+    $('btn-cam-start').addEventListener('click', async () => {
+      try {
+        activeStream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' }, audio: false });
+        scanVideo.srcObject = activeStream;
+        await scanVideo.play();
+        sourceType = 'camera'; isFrozen = false;
+        $('scan-status').textContent = 'Cámara activa en tiempo real';
+      } catch (e) {
+        $('scan-status').textContent = 'Cámara no disponible (usando muestra sintética)';
+      }
+    });
+    $('btn-cam-freeze').addEventListener('click', () => {
+      isFrozen = !isFrozen;
+      $('btn-cam-freeze').textContent = isFrozen ? '▶ Reanudar imagen' : '❄️ Congelar Imagen';
+    });
+    $('btn-scan-otsu').addEventListener('click', () => {
+      const t = Math.max(30, Math.min(230, otsuThreshold()));
+      $('slider-scan-thresh').value = t;
+      analyzeParticlesFrame();
+    });
+    $('btn-cam-synth').addEventListener('click', () => {
+      sourceType = 'synthetic'; isFrozen = false; buildSyntheticSample(); analyzeParticlesFrame();
+    });
+    ['slider-scan-fov', 'slider-scan-thresh', 'chk-scan-dark', 'slider-scan-rho'].forEach(id => {
+      $(id).addEventListener('input', analyzeParticlesFrame);
+    });
+    $('select-scan-rho').addEventListener('change', e => {
+      $('slider-scan-rho').value = e.target.value;
+      analyzeParticlesFrame();
+    });
+    document.querySelectorAll('.fov-preset').forEach(b => b.addEventListener('click', () => {
+      document.querySelectorAll('.fov-preset').forEach(x => x.classList.remove('active'));
+      b.classList.add('active');
+      $('slider-scan-fov').value = b.dataset.fov;
+      analyzeParticlesFrame();
+    }));
+
+    $('btn-connect-sim').addEventListener('click', () => {
+      if (!currentPrescription || currentPrescription.diameters.length < 3) return;
+      scannedSolid.active = true;
+      scannedSolid.diameters_um = currentPrescription.diameters.slice();
+      scannedSolid.sphericity = currentPrescription.sphericity;
+      scannedSolid.d50 = currentPrescription.d50;
+
+      sim.setCustomFeed(scannedSolid.diameters_um, scannedSolid.sphericity);
+      apply({
+        family: currentPrescription.family,
+        Dc: currentPrescription.Dc,
+        vi: currentPrescription.vi,
+        rho_p: currentPrescription.rho_p
+      });
+      syncSliders();
+      restartFeed();
+      setRunning(true);
+
+      $('badge-scan-live').style.display = 'inline-block';
+      $('scanned-status-card').style.display = 'block';
+      $('scanned-status-desc').innerHTML =
+        `<b>${scannedSolid.diameters_um.length}</b> partículas | <span class="msym">d<sub>50</sub></span> = <b>${scannedSolid.d50.toFixed(1)} µm</b> | <span class="msym">&psi;</span> = <b>${scannedSolid.sphericity.toFixed(2)}</b>`;
+      scannerModal.classList.remove('open');
+    });
+
+    $('btn-restore-uniform').addEventListener('click', () => {
+      scannedSolid.active = false;
+      sim.clearCustomFeed();
+      $('badge-scan-live').style.display = 'none';
+      $('scanned-status-card').style.display = 'none';
+      restartFeed();
+      updateUI();
+    });
+
+    // =========================================================================
+    // 3. VISTA 3D EN THREE.JS
+    // =========================================================================
+    let view3D = null;
+
+    function create3DView() {
+      if (typeof window.THREE === 'undefined') {
+        $('webgl-error').style.display = 'block';
+        return null;
+      }
+
+      const container = $('canvas-container');
+      const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, powerPreference: 'high-performance' });
+      const scene = new THREE.Scene();
+      scene.background = new THREE.Color(0x070b14);
+      scene.fog = new THREE.FogExp2(0x070b14, 0.015);
+
+      const camera = new THREE.PerspectiveCamera(45, window.innerWidth / window.innerHeight, 0.1, 200);
+      camera.position.set(0.5, 1.2, 19.5);
+
+      renderer.setSize(window.innerWidth, window.innerHeight);
+      renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+      renderer.toneMapping = THREE.ACESFilmicToneMapping;
+      renderer.toneMappingExposure = 1.15;
+      container.appendChild(renderer.domElement);
+
+      const controls = new THREE.OrbitControls(camera, renderer.domElement);
+      controls.enableDamping = true;
+      controls.dampingFactor = 0.06;
+      controls.target.set(0, -1.5, 0);
+      controls.minDistance = 4;
+      controls.maxDistance = 42;
+
+      scene.add(new THREE.HemisphereLight(0xe0f2fe, 0x0f172a, 0.95));
+      const dirLight1 = new THREE.DirectionalLight(0xffffff, 1.25);
+      dirLight1.position.set(14, 22, 18);
+      scene.add(dirLight1);
+      const dirLight2 = new THREE.DirectionalLight(0x38bdf8, 0.75);
+      dirLight2.position.set(-16, -10, -12);
+      scene.add(dirLight2);
+
+      const grid = new THREE.GridHelper(36, 36, 0x1e293b, 0x0f172a);
+      grid.position.y = -10.7;
+      scene.add(grid);
+
+      const shellMat = new THREE.MeshPhysicalMaterial({
+        color: 0x7dd3fc, transparent: true, opacity: 0.28, roughness: 0.12,
+        metalness: 0.15, reflectivity: 0.9, side: THREE.DoubleSide, depthWrite: false
+      });
+      const vortexFinderMat = new THREE.MeshPhysicalMaterial({
+        color: 0x2dd4bf, transparent: true, opacity: 0.48, roughness: 0.15,
+        metalness: 0.25, side: THREE.DoubleSide, depthWrite: false
+      });
+      const metalMat = new THREE.MeshStandardMaterial({
+        color: 0x475569, metalness: 0.82, roughness: 0.25, side: THREE.DoubleSide
+      });
+      const hopperMat = new THREE.MeshPhysicalMaterial({
+        color: 0x94a3b8, transparent: true, opacity: 0.34, roughness: 0.2,
+        metalness: 0.3, side: THREE.DoubleSide, depthWrite: false
+      });
+
+      const dustMat = new THREE.MeshStandardMaterial({ color: 0xd97706, roughness: 0.7 });
+      const equipment = new THREE.Group();
+      scene.add(equipment);
+      const shell = new THREE.Group();
+      equipment.add(shell);
+
+      function addMesh(geo, mat, x, y, z) {
+        const mesh = new THREE.Mesh(geo, mat);
+        mesh.position.set(x || 0, y || 0, z || 0);
+        shell.add(mesh);
+        return mesh;
+      }
+
+      function addFlange(radius, y) {
+        const ring = addMesh(new THREE.TorusGeometry(radius + 0.06, 0.075, 12, 48), metalMat, 0, y, 0);
+        ring.rotation.x = Math.PI / 2;
+        return ring;
+      }
+
+      function rebuild() {
+        shell.traverse(o => { if (o.geometry) o.geometry.dispose(); });
+        shell.clear();
+
+        const g = sim.geo;
+        const thetaLen = sim.state.cutaway ? Math.PI : Math.PI * 2;
+        const thetaStart = sim.state.cutaway ? Math.PI * 0.5 : 0;
+        const ringStart = 0;
+
+        addMesh(
+          new THREE.CylinderGeometry(g.Rc, g.Rc, g.h, 56, 1, true, thetaStart, thetaLen),
+          shellMat, 0, g.yTop - g.h * 0.5, 0
+        );
+
+        addMesh(
+          new THREE.CylinderGeometry(g.Rc, g.Rb, g.hc, 56, 1, true, thetaStart, thetaLen),
+          shellMat, 0, g.yCylBot - g.hc * 0.5, 0
+        );
+
+        const topCap = addMesh(
+          new THREE.RingGeometry(g.Re, g.Rc + 0.04, 48, 1, ringStart, thetaLen),
+          metalMat, 0, g.yTop, 0
+        );
+        topCap.rotation.x = -Math.PI / 2;
+
+        const vfLen = g.S + 1.25;
+        addMesh(
+          new THREE.CylinderGeometry(g.Re, g.Re, vfLen, 48, 1, true),
+          vortexFinderMat, 0, g.yTop + 1.25 - vfLen * 0.5, 0
+        );
+        addFlange(g.Re, g.yTop + 1.25);
+
+        const ductLen = g.Rc + 2.4;
+        const ductGeo = new THREE.BoxGeometry(ductLen, g.a, g.b);
+        addMesh(
+          ductGeo,
+          shellMat,
+          -ductLen * 0.5,
+          g.yTop - g.a * 0.5,
+          g.Rc - g.b * 0.5
+        );
+
+        addFlange(g.Rc, g.yTop);
+        addFlange(g.Rc, g.yCylBot);
+        addFlange(g.Rb, g.yConeBot);
+
+        const hopR = g.Rb * 1.65;
+        const hopH = 1.5;
+        addMesh(
+          new THREE.CylinderGeometry(hopR, hopR * 0.85, hopH, 40, 1, true),
+          hopperMat, 0, g.yConeBot - hopH * 0.5, 0
+        );
+        addFlange(hopR, g.yConeBot - hopH);
+
+        addMesh(
+          new THREE.CylinderGeometry(hopR * 0.82, hopR * 0.80, 0.42, 32),
+          dustMat, 0, g.yConeBot - hopH + 0.22, 0
+        );
+      }
+
+      const N = sim.particles.length;
+      const particleMat = new THREE.MeshStandardMaterial({ roughness: 0.25, metalness: 0.15 });
+      const particlesMesh = new THREE.InstancedMesh(new THREE.SphereGeometry(1, 8, 8), particleMat, N);
+      particlesMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+      particlesMesh.frustumCulled = false;
+      equipment.add(particlesMesh);
+
+      const classColors = [new THREE.Color(0xf59e0b), new THREE.Color(0x06b6d4), new THREE.Color(0xec4899)];
+
+      const T = sim.tracers.length;
+      const tracerMesh = new THREE.InstancedMesh(
+        new THREE.SphereGeometry(0.055, 8, 8),
+        new THREE.MeshBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.55 }),
+        T
+      );
+      tracerMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+      tracerMesh.frustumCulled = false;
+      equipment.add(tracerMesh);
+
+      const dummy = new THREE.Object3D();
+
+      function syncInstances() {
+        for (let i = 0; i < N; i++) {
+          const p = sim.particles[i];
+          dummy.position.set(p.x, p.y, p.z);
+          dummy.scale.setScalar(p.state === 'held' ? 0.001 : p.rad);
+          dummy.updateMatrix();
+          particlesMesh.setMatrixAt(i, dummy.matrix);
+          particlesMesh.setColorAt(i, classColors[p.cls]);
+        }
+        particlesMesh.instanceMatrix.needsUpdate = true;
+        if (particlesMesh.instanceColor) particlesMesh.instanceColor.needsUpdate = true;
+
+        tracerMesh.visible = showStreamlines;
+        if (showStreamlines) {
+          dummy.scale.setScalar(1);
+          for (let i = 0; i < T; i++) {
+            const t = sim.tracers[i];
+            dummy.position.set(t.x, t.y, t.z);
+            dummy.updateMatrix();
+            tracerMesh.setMatrixAt(i, dummy.matrix);
+          }
+          tracerMesh.instanceMatrix.needsUpdate = true;
+        }
+      }
+
+      const desiredPos = new THREE.Vector3();
+      const desiredTarget = new THREE.Vector3();
+      let animatingCam = false;
+
+      function setView(view) {
+        const g = sim.geo;
+        if (view === 'overview') { desiredPos.set(0.5, 1.2, 19.5); desiredTarget.set(0, -1.5, 0); }
+        else if (view === 'barrel') { desiredPos.set(-1.2, g.yTop - g.h * 0.5, 10.5); desiredTarget.set(0, g.yTop - g.h * 0.5, 0); }
+        else if (view === 'cone') { desiredPos.set(0.8, g.yCylBot - g.hc * 0.6, 11.2); desiredTarget.set(0, g.yCylBot - g.hc * 0.65, 0); }
+        else if (view === 'top') { desiredPos.set(0.1, 16.5, 0.1); desiredTarget.set(0, 0, 0); }
+        animatingCam = true;
+      }
+
+      controls.addEventListener('start', () => { animatingCam = false; });
+
+      const labels = [
+        { el: $('label-inlet'), pos: () => [-sim.geo.Rc - 1.5, sim.geo.yTop + 0.35, sim.geo.Rc] },
+        { el: $('label-vortex'), pos: () => [0, sim.geo.yTop + 1.65, 0] },
+        { el: $('label-barrel'), pos: () => [sim.geo.Rc + 1.2, sim.geo.yTop - sim.geo.h * 0.5, 0] },
+        { el: $('label-cone'), pos: () => [sim.geo.Rc * 0.85 + 1.1, sim.geo.yCylBot - sim.geo.hc * 0.5, 0] },
+        { el: $('label-hopper'), pos: () => [0, sim.geo.yConeBot - 1.85, 0] }
+      ];
+      const tmpV = new THREE.Vector3();
+
+      function updateLabels() {
+        const w = window.innerWidth, h = window.innerHeight;
+        for (const item of labels) {
+          const p = item.pos();
+          tmpV.set(p[0], p[1], p[2]);
+          tmpV.applyMatrix4(equipment.matrixWorld);
+          tmpV.project(camera);
+          if (tmpV.z > 1 || Math.abs(tmpV.x) > 1.1 || Math.abs(tmpV.y) > 1.1) {
+            item.el.style.display = 'none';
+          } else {
+            item.el.style.display = 'block';
+            item.el.style.left = `${(tmpV.x * 0.5 + 0.5) * w}px`;
+            item.el.style.top = `${(-tmpV.y * 0.5 + 0.5) * h}px`;
+          }
+        }
+      }
+
+      window.addEventListener('resize', () => {
+        camera.aspect = window.innerWidth / window.innerHeight;
+        camera.updateProjectionMatrix();
+        renderer.setSize(window.innerWidth, window.innerHeight);
+      });
+
+      function render(dt) {
+        if (animatingCam) {
+          camera.position.lerp(desiredPos, 0.08);
+          controls.target.lerp(desiredTarget, 0.08);
+          if (camera.position.distanceTo(desiredPos) < 0.05) animatingCam = false;
+        }
+        controls.update();
+        syncInstances();
+        updateLabels();
+        renderer.render(scene, camera);
+      }
+
+      rebuild();
+      return { rebuild, render, setView };
+    }
+
+    try {
+      if (typeof window.THREE !== 'undefined' && typeof THREE.OrbitControls === 'undefined') {
+        throw new Error('OrbitControls no se cargó');
+      }
+      view3D = create3DView();
+    } catch (err) {
+      console.error('Error al iniciar la vista 3D:', err);
+      view3D = null;
+      $('webgl-error').style.display = 'block';
+      $('webgl-error-msg').textContent = 'No se pudo iniciar WebGL/Three.js (' + err.message + '). Revisa tu conexión y la aceleración por hardware, y recarga. Los paneles y cálculos siguen funcionando.';
+    }
+
+    document.querySelectorAll('.cam-btn').forEach(b => b.addEventListener('click', () => {
+      document.querySelectorAll('.cam-btn').forEach(x => x.classList.toggle('active', x === b));
+      if (view3D) view3D.setView(b.dataset.view);
+    }));
+
+    // =========================================================================
+    // 5. BUCLE PRINCIPAL DE ANIMACIÓN Y MUESTREO
+    // =========================================================================
+    document.querySelectorAll('input[type="range"], input[type="checkbox"], select').forEach(el => {
+      if (el.getAttribute('aria-label')) return;
+      const host = el.closest('.control-group') || el.closest('.toggle-row');
+      const txt = host && (host.querySelector('.control-header span, span'));
+      if (txt) el.setAttribute('aria-label', txt.textContent.trim());
+    });
+    document.querySelectorAll('canvas').forEach(c => { c.setAttribute('role', 'img'); });
+    $('canvas-tromp').setAttribute('aria-label', 'Curva de eficiencia fraccional');
+    $('canvas-stokes').setAttribute('aria-label', 'Velocidad terminal radial vs diámetro');
+    $('canvas-timeline').setAttribute('aria-label', 'Evolución temporal de captura');
+    $('canvas-hist-out').setAttribute('aria-label', 'Histograma de diámetros por salida');
+    [chartsModal, scannerModal].forEach(m => m.setAttribute('role', 'dialog'));
+    window.addEventListener('keydown', e => {
+      if (e.key === 'Escape') { chartsModal.classList.remove('open'); $('btn-close-scanner').click(); }
+    });
+
+    loadConfig();
+
+    if (location.search && SIM.decodeConfig) {
+      const fromUrl = SIM.decodeConfig(location.search);
+      if (fromUrl.feed) {
+        scannedSolid.active = true;
+        scannedSolid.diameters_um = fromUrl.feed.diameters_um.slice();
+        scannedSolid.sphericity = fromUrl.feed.sphericity;
+        const sd = scannedSolid.diameters_um.slice().sort((a, b) => a - b);
+        scannedSolid.d50 = sd[Math.floor(sd.length / 2)];
+        sim.setCustomFeed(scannedSolid.diameters_um, scannedSolid.sphericity);
+        $('badge-scan-live').style.display = 'inline-block';
+        $('scanned-status-card').style.display = 'block';
+        $('scanned-status-desc').innerHTML =
+          `<b>${sd.length}</b> partículas | <span class="msym">d<sub>50</sub></span> = <b>${scannedSolid.d50.toFixed(1)} µm</b> | <span class="msym">&psi;</span> = <b>${scannedSolid.sphericity.toFixed(2)}</b>`;
+      }
+      if (Object.keys(fromUrl.state).length) {
+        sim.setParams(fromUrl.state);
+        if (fromUrl.state.cutaway !== undefined) $('chk-cutaway').checked = fromUrl.state.cutaway;
+        if (fromUrl.state.dispersion !== undefined) $('chk-dispersion').checked = fromUrl.state.dispersion;
+        if (fromUrl.state.reCorrection !== undefined) $('chk-recorr').checked = fromUrl.state.reCorrection;
+      }
+    }
+
+    $('btn-ar').addEventListener('click', e => {
+      e.currentTarget.href = 'ar.html?' + SIM.encodeConfig(sim.state, sim.customFeed);
+    });
+
+    syncSliders();
+    if (view3D) view3D.rebuild();
+    restartFeed();
+    updateUI();
+
+    let last = performance.now();
+    let statsTimer = 0;
+    let camLoopTimer = 0;
+
+    function setRunning(on) {
+      if (on && !running && sim.held) sim.release();
+      running = on;
+      syncRunUI();
+    }
+
+    function syncRunUI() {
+      const n = sim.stats().n, b = $('btn-run');
+      const txt = running ? '⏸ Pausar' : (n > 0 ? '▶ Reanudar' : '▶ Iniciar');
+      if (b.textContent !== txt) b.textContent = txt;
+      b.classList.toggle('running', running);
+      $('start-hint').classList.toggle('hidden', running || n > 0);
+    }
+
+    $('btn-run').addEventListener('click', () => setRunning(!running));
+
+    function frame(now) {
+      requestAnimationFrame(frame);
+      const dt = Math.min((now - last) / 1000, 0.05);
+      last = now;
+
+      if (running) sim.step(dt); else syncRunUI();
+      if (view3D) view3D.render(dt);
+
+      if (running) { seriesClock += dt; statsTimer += dt; }
+      if (statsTimer > 0.4) {
+        statsTimer = 0;
+        updateMeasured();
+        const st = sim.stats();
+        if (st.n > 0) {
+          timeSeries.push({ t: st.elapsed, f0: st.fractions[0], f1: st.fractions[1], f2: st.fractions[2], eff: st.efficiency });
+          if (timeSeries.length > 500) timeSeries.shift();
+        }
+        updateLiveChartsModal();
+      }
+
+      if (scannerModal.classList.contains('open') && sourceType === 'camera' && !isFrozen) {
+        camLoopTimer += dt;
+        if (camLoopTimer > 0.10) {
+          camLoopTimer = 0;
+          analyzeParticlesFrame();
+        }
+      }
+    }
+    requestAnimationFrame(frame);
+
+    window.ciclon3D = { sim, updateUI, scannedSolid };
+  });
+  </script>
+</body>
+</html>

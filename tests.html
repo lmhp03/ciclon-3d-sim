@@ -1,0 +1,328 @@
+<!DOCTYPE html>
+<html lang="es"><head><meta charset="UTF-8"><title>Pruebas del motor ciclónico</title>
+<style>body{font:14px monospace;background:#0b1120;color:#e2e8f0;padding:20px}.ok{color:#4ade80}.fail{color:#f87171}</style></head>
+<body><h2>Pruebas del motor (js/cyclone-engine.js)</h2><pre id="out"></pre>
+<script src="js/cyclone-engine.js"></script>
+<script>
+const S = window.CycloneSim, out = document.getElementById('out');
+let fails = 0;
+function t(name, cond, info) { if (!cond) fails++; out.innerHTML += `<span class="${cond ? 'ok' : 'fail'}">${cond ? 'OK  ' : 'FALLA'}</span> ${name} ${info || ''}\n`; }
+const near = (a, b, tol) => Math.abs(a - b) <= tol;
+
+const air = S.airProps(150);
+// Aire: tabla A-15 de Çengel (Documents/propiedades_aire.m), interpolación lineal
+t('Aire 150 °C: ρ = 0.8345 kg/m³ (interpolado entre 140 y 160 °C)', near(air.rho_g, 0.8345, 1e-4), air.rho_g.toFixed(4));
+t('Aire 150 °C: μ = 2.3825e-5 Pa·s (interpolado entre 2.345e-5 y 2.420e-5)', near(air.mu, 2.3825e-5, 1e-9), air.mu.toExponential(4));
+t('Aire 120 °C: valores de la tabla (0.8977, 2.264e-5)', near(S.airProps(120).rho_g, 0.8977, 1e-9) && near(S.airProps(120).mu, 2.264e-5, 1e-12));
+t('Aire 25 °C: valores de la tabla (1.184, 1.849e-5)', near(S.airProps(25).rho_g, 1.184, 1e-9) && near(S.airProps(25).mu, 1.849e-5, 1e-12));
+t('Aire fuera de rango: usa el valor extremo (2500 °C → 0.1553)', near(S.airProps(2500).rho_g, 0.1553, 1e-9));
+
+// ---- Presión de operación: ρ del gas corregida como gas ideal (ρ ∝ P); μ no cambia
+t('Presión: sin indicarla, o con 101.325 kPa, la densidad es la de la tabla (1 atm)', S.P_ATM_KPA === 101.325 && S.airProps(150, 101.325).rho_g === S.airProps(150).rho_g && S.airProps(150, NaN).rho_g === S.airProps(150).rho_g);
+const airE = S.airProps(450, 85.3);
+t('Presión: aire a 450 °C y 85.3 kPa → ρ = 0.411 kg/m³ (Echeverri 2006); μ igual que a 1 atm', near(airE.rho_g, 0.411, 0.0005) && near(airE.rho_g, 0.4880 * 85.3 / 101.325, 1e-12) && airE.mu === S.airProps(450).mu, airE.rho_g.toFixed(4));
+const simP1 = new S.Simulation({ count: 20 }), simP2 = new S.Simulation({ count: 20 });
+simP1.setParams({ family: 'lapple', Dc: 0.6, vi: 16, T_C: 150, reCorrection: false });
+simP2.setParams({ family: 'lapple', Dc: 0.6, vi: 16, T_C: 150, reCorrection: false, P_kPa: 85.3 });
+t('Presión: por defecto 1 atm; a 85.3 kPa ΔP y la potencia bajan en la proporción P/101.325', simP1.state.P_kPa === 101.325 && near(simP2.model.dP_Pa / simP1.model.dP_Pa, 85.3 / 101.325, 1e-12) && near(simP2.model.W_elec_kW / simP1.model.W_elec_kW, 85.3 / 101.325, 1e-12), `${simP1.model.dP_Pa.toFixed(1)} → ${simP2.model.dP_Pa.toFixed(1)} Pa`);
+t('Presión: el diámetro de corte casi no cambia (menos de 0.01 %) y la velocidad de saltación sube al bajar ρ', Math.abs(simP2.model.dpc_um / simP1.model.dpc_um - 1) < 1e-4 && simP2.model.sal.Vs > simP1.model.sal.Vs && near(simP2.model.P_kPa, 85.3, 1e-12), `Vs ${simP1.model.sal.Vs.toFixed(2)} → ${simP2.model.sal.Vs.toFixed(2)} m/s`);
+simP2.setParams({ P_kPa: 5 }); const pLo = simP2.state.P_kPa; simP2.setParams({ P_kPa: 9999 });
+t('Presión: se acota a [50, 200] kPa', pLo === 50 && simP2.state.P_kPa === 200 && S.LIMITS.P_kPa[0] === 50 && S.LIMITS.P_kPa[1] === 200);
+const pUrl = S.decodeConfig('?' + S.encodeConfig({ ...simP1.state, P_kPa: 85.3 }, null));
+t('Config: la presión viaja por URL (p) y con 1 atm no se añade', pUrl.state.P_kPa === 85.3 && !/(^|&)p=/.test(S.encodeConfig(simP1.state, null)) && S.decodeConfig('?p=10').state.P_kPa === 50);
+const recP = S.recommendDesign({ d50_eq_um: 20, rho_p: 2650, T_C: 150, P_kPa: 85.3, reCorrection: false }), rec1 = S.recommendDesign({ d50_eq_um: 20, rho_p: 2650, T_C: 150, reCorrection: false });
+t('Recomendación: usa la presión de operación (mismo diseño, ΔP proporcional a P)', recP.family === rec1.family && recP.Dc === rec1.Dc && recP.vi === rec1.vi && near(recP.dP_Pa / rec1.dP_Pa, 85.3 / 101.325, 1e-12));
+
+const sim = new S.Simulation({ count: 50 });
+const m = sim.model;
+t('Lapple Dc=0.6: Q = 0.72 m³/s', near(m.Q, 0.72, 1e-9), m.Q);
+t('Lapple: N_H = 8', near(m.NH, 8, 1e-9), m.NH);
+t('Lapple: N_e = 6', near(m.Ne, 6, 1e-9), m.Ne);
+t('dpc razonable (3–8 µm)', m.dpc_um > 3 && m.dpc_um < 8, m.dpc_um.toFixed(2));
+t('Fracciones teóricas suman 1', near(m.theory.reduce((a, b) => a + b, 0), 1, 1e-9));
+t('cutLow < cutHigh', m.cutLow < m.cutHigh);
+
+sim.setParams({ vi: 24 });
+t('Mayor velocidad → menor dpc', sim.model.dpc_um < m.dpc_um);
+sim.setParams({ vi: 16, rho_p: 7500 });
+t('Mayor densidad → menor dpc', sim.model.dpc_um < m.dpc_um);
+sim.setParams({ rho_p: 2650, reCorrection: true });
+const kin = S.particleKinematics(30e-6, sim.state, sim.model);
+t('Corrección Schiller–Naumann reduce u_t,r', kin.ut_r <= S.particleKinematics(30e-6, { ...sim.state, reCorrection: false }, sim.model).ut_r);
+
+sim.setParams({ reCorrection: false });
+sim.loadHopper(); sim.release();
+for (let i = 0; i < 4000; i++) sim.step(0.03);
+const st = sim.stats();
+t('La simulación produce eventos', st.n > 50, 'n=' + st.n);
+t('Eficiencia global en [0,1] y > 50 %', st.efficiency > 0.5 && st.efficiency <= 1, st.efficiency.toFixed(2));
+t('Todas las posiciones finitas', sim.particles.every(p => [p.x, p.y, p.z].every(Number.isFinite)));
+
+// Configuración compartida con el modo AR
+const feed = { active: true, diameters_um: Array.from({ length: 400 }, (_, i) => 5 + i * 0.1), sphericity: 0.85 };
+const qs = S.encodeConfig({ family: 'stairmand', vi: 18, Dc: 0.45, T_C: 200, rho_p: 3950, cutaway: true, dispersion: false, reCorrection: true }, feed);
+const back = S.decodeConfig('?' + qs);
+t('Config AR: ida y vuelta de parámetros', back.state.family === 'stairmand' && back.state.vi === 18 && back.state.Dc === 0.45 && back.state.rho_p === 3950 && back.state.cutaway === true && back.state.reCorrection === true);
+t('Config AR: el sólido escaneado se limita a ≤150 muestras', back.feed && back.feed.diameters_um.length === 150 && back.feed.sphericity === 0.85, back.feed && back.feed.diameters_um.length);
+t('Config AR: URL razonable (< 2000 caracteres)', qs.length < 2000, qs.length);
+const bad = S.decodeConfig('?vi=999&fam=zzz&rho=abc&feed=1~x');
+t('Config AR: valores inválidos se descartan o se acotan', bad.state.vi === S.LIMITS.vi[1] && bad.state.family === undefined && bad.state.rho_p === undefined && bad.feed === null);
+
+// Geometrías Swift (1969)
+const sw = S.FAMILIES.swift, swe = S.FAMILIES.swift_he;
+t('Swift Alto Caudal = tabla (0.80/0.35/0.75/0.85/1.7/H 3.7/0.40)', sw.a === 0.80 && sw.b === 0.35 && sw.De === 0.75 && sw.S === 0.85 && sw.h === 1.70 && near(sw.h + sw.hc, 3.7, 1e-9) && sw.B === 0.40);
+t('Swift Alta Eficiencia = tabla (0.44/0.21/0.40/0.50/1.4/H 3.9/0.40)', swe.a === 0.44 && swe.b === 0.21 && swe.De === 0.40 && swe.S === 0.50 && swe.h === 1.40 && near(swe.h + swe.hc, 3.9, 1e-9) && swe.B === 0.40);
+t('Swift A.E.: N_e = 6.02', near(S.cutSize(swe, 1, 18, 2400, S.airProps(20), false).Ne, 6.02, 0.005));
+t('Swift A.E.: N_H = 9.24', near(S.velocityHeads(swe), 9.24, 1e-9));
+t('Config AR: acepta la familia swift_he', S.decodeConfig('?fam=swift_he').state.family === 'swift_he');
+// Ejemplo del documento: Dc = 1.040 m, vi = 18 m/s, aire 120 °C (ρ 0.898, μ 2.26e-5), ρp 2400 → dpc ≈ 5.21 µm
+const docAir = { rho_g: 0.898, mu: 2.26e-5 };
+t('Swift A.E.: dpc del ejemplo ≈ 5.21 µm', near(S.cutSize(swe, 1.040, 18, 2400, docAir, false).dpc_m * 1e6, 5.21, 0.03));
+
+// El motor y la recomendación del escáner usan el mismo corte
+const simSw = new S.Simulation({ count: 20 });
+simSw.setParams({ family: 'swift_he', Dc: 0.45, vi: 20, rho_p: 2650, reCorrection: true });
+t('cutSize coincide con el modelo del simulador', near(S.cutSize(swe, 0.45, 20, 2650, S.airProps(simSw.state.T_C), true).dpc_m, simSw.model.dpc_m, 1e-15));
+
+// Recomendación del escáner: nunca afirma ≥ 90 % si no se cumple
+const cases = [[3, 2650], [5, 2650], [8, 2650], [12, 2650], [14, 500], [20, 500], [20, 2650], [30, 7500], [1, 400]];
+let honest = true, info = [];
+for (const rc of [true, false]) for (const [d, rho] of cases) {
+  const r = S.recommendDesign({ d50_eq_um: d, rho_p: rho, T_C: 150, reCorrection: rc });
+  const sm = new S.Simulation({ count: 20 });
+  sm.setParams({ family: r.family, Dc: r.Dc, vi: r.vi, rho_p: rho, T_C: 150, reCorrection: rc });
+  const etaSim = 1 / (1 + Math.pow(sm.model.dpc_um / d, 2));
+  const ok = r.vi >= 10 && r.vi <= 22 && near(etaSim, r.eta, 1e-9) && (r.meets === (etaSim >= 0.9));
+  if (!ok) { honest = false; info.push(`${d}µm/${rho}`); }
+}
+t('Recomendación: v_i en [10, 22], η reportada = η simulada y "cumple" solo si η ≥ 90 %', honest, info.join(' '));
+const r8 = S.recommendDesign({ d50_eq_um: 8, rho_p: 2650, T_C: 150, reCorrection: true });
+t('Recomendación: 8 µm sílice se resuelve reduciendo Dc', r8.meets && r8.Dc < 0.45, `${r8.family} Dc=${r8.Dc} vi=${r8.vi} η=${(100 * r8.eta).toFixed(0)}%`);
+const r5 = S.recommendDesign({ d50_eq_um: 5, rho_p: 2650, T_C: 150, reCorrection: true });
+t('Recomendación: 5 µm sílice no llega al 90 % y lo informa', !r5.meets, `η=${(100 * r5.eta).toFixed(0)}%`);
+const r1 = S.recommendDesign({ d50_eq_um: 1, rho_p: 400, T_C: 150, reCorrection: true });
+t('Recomendación: 1 µm ligero no cumple y lo informa', !r1.meets && r1.eta < 0.9, `η=${(100 * r1.eta).toFixed(0)}%`);
+
+// ---- Modo ejercicio: caudal Q
+const simQ = new S.Simulation({ count: 20 });
+simQ.setParams({ family: 'lapple', Dc: 0.6, inputMode: 'Q', Q: 0.72 });
+t('Modo Q: Lapple Dc=0.6, Q=0.72 → v_i = 16 m/s', near(simQ.state.vi, 16, 1e-9) && near(simQ.model.Q, 0.72, 1e-9), simQ.state.vi);
+simQ.setParams({ Dc: 0.3 });
+t('Modo Q: al reducir Dc sube v_i (Q constante)', near(simQ.state.vi, 64, 1e-9) && near(simQ.model.Q, 0.72, 1e-9), simQ.state.vi);
+simQ.setParams({ vi: 12 });
+t('Fijar v_i desde el modo Q vuelve al modo v_i', simQ.state.inputMode === 'vi' && near(simQ.state.vi, 12, 1e-9));
+simQ.setParams({ inputMode: 'Q' });
+t('Cambiar a modo Q conserva el caudal actual', simQ.state.inputMode === 'Q' && near(simQ.state.Q, 12 * 0.15 * 0.075, 1e-9), simQ.state.Q);
+t('Dimensionar Dc: Swift A.E., Q = 1.8 m³/s, v_i = 18 m/s → Dc = 1.040 m (ejemplo del documento)', near(S.dcForQ(S.FAMILIES.swift_he, 1.8, 18), 1.0403, 5e-4), S.dcForQ(S.FAMILIES.swift_he, 1.8, 18));
+const qq = S.decodeConfig('?' + S.encodeConfig({ ...simQ.state, family: 'lapple' }, null));
+t('Config: el modo Q viaja por URL', qq.state.inputMode === 'Q' && near(qq.state.Q, simQ.state.Q, 1e-9));
+
+// ---- Ciclones en paralelo
+const sim1 = new S.Simulation({ count: 20 });
+sim1.setParams({ family: 'lapple', Dc: 0.6, vi: 16, T_C: 150 });
+const simN = new S.Simulation({ count: 20 });
+simN.setParams({ family: 'lapple', Dc: 0.6, vi: 16, T_C: 150, nParallel: 4 });
+t('Paralelo: con v_i fijo, Q total = N·Q de un ciclón', near(simN.model.Q, 4 * sim1.model.Q, 1e-9) && near(simN.model.Q_unit, sim1.model.Q, 1e-9), simN.model.Q);
+t('Paralelo: ΔP y dpc de cada ciclón no cambian con N (mismo Dc y v_i)', near(simN.model.dP_Pa, sim1.model.dP_Pa, 1e-9) && near(simN.model.dpc_um, sim1.model.dpc_um, 1e-12));
+const simNQ = new S.Simulation({ count: 20 });
+simNQ.setParams({ family: 'lapple', Dc: 0.6, nParallel: 4, inputMode: 'Q', Q: 2.88 });
+t('Paralelo en modo Q: Q = 2.88 m³/s en 4 ciclones, Dc = 0.6 m → v_i = 16 m/s', near(simNQ.state.vi, 16, 1e-9) && near(simNQ.model.Q, 2.88, 1e-9), simNQ.state.vi);
+simNQ.setParams({ nParallel: 8 });
+t('Paralelo en modo Q: al duplicar N con Q constante, v_i se reduce a la mitad', near(simNQ.state.vi, 8, 1e-9) && near(simNQ.model.Q, 2.88, 1e-9), simNQ.state.vi);
+simNQ.setParams({ inputMode: 'vi', vi: 16 });
+simNQ.setParams({ inputMode: 'Q' });
+t('Paralelo: pasar a modo Q conserva el caudal TOTAL actual', near(simNQ.state.Q, 8 * 16 * 0.3 * 0.15, 1e-9), simNQ.state.Q);
+t('Dimensionar con N: 4 ciclones dan la mitad de Dc que uno solo (Q/N → Dc/√N)', near(S.dcForQ(S.FAMILIES.swift_he, 1.8, 18, 4), S.dcForQ(S.FAMILIES.swift_he, 1.8, 18, 1) / 2, 1e-12), S.dcForQ(S.FAMILIES.swift_he, 1.8, 18, 4));
+t('Paralelo: más ciclones pequeños → menor dpc con el mismo Q total y v_i', (() => {
+  const a = new S.Simulation({ count: 20 }), b = new S.Simulation({ count: 20 });
+  a.setParams({ family: 'stairmand', inputMode: 'vi', vi: 18, Dc: S.dcForQ(S.FAMILIES.stairmand, 2.0, 18, 1), nParallel: 1 });
+  b.setParams({ family: 'stairmand', inputMode: 'vi', vi: 18, Dc: S.dcForQ(S.FAMILIES.stairmand, 2.0, 18, 4), nParallel: 4 });
+  return near(a.model.Q, 2.0, 1e-9) && near(b.model.Q, 2.0, 1e-9) && b.model.dpc_um < a.model.dpc_um && near(a.model.dP_Pa, b.model.dP_Pa, 1e-9);
+})());
+const bnd = new S.Simulation({ count: 20 });
+bnd.setParams({ nParallel: 99, eta_fan: 5, eta_motor: -1 });
+t('Paralelo: N, η_ventilador y η_motor se acotan a sus límites', bnd.state.nParallel === 16 && bnd.state.eta_fan === 1 && bnd.state.eta_motor === 0.1);
+bnd.setParams({ nParallel: 0 });
+t('Paralelo: N < 1 se acota a 1', bnd.state.nParallel === 1);
+
+// ---- Potencia: ventilador y motor
+const simP = new S.Simulation({ count: 20 });
+simP.setParams({ family: 'lapple', Dc: 0.6, vi: 16, T_C: 150, nParallel: 1, eta_fan: 0.72, eta_motor: 0.92 });
+const mp = simP.model;
+t('Potencia: hidráulica = Q·ΔP', near(mp.W_hid_kW, mp.Q * mp.dP_Pa / 1000, 1e-12), mp.W_hid_kW.toFixed(4));
+t('Potencia: eje = hidráulica/η_ventilador y eléctrica = eje/η_motor', near(mp.W_brake_kW, mp.W_hid_kW / 0.72, 1e-12) && near(mp.W_elec_kW, mp.W_hid_kW / (0.72 * 0.92), 1e-12), `${mp.W_brake_kW.toFixed(3)} / ${mp.W_elec_kW.toFixed(3)} kW`);
+simP.setParams({ eta_fan: 0.6 });
+t('Potencia: bajar η_ventilador sube la potencia; el ΔP no cambia', simP.model.W_brake_kW > mp.W_brake_kW && near(simP.model.dP_Pa, mp.dP_Pa, 1e-9));
+simP.setParams({ eta_fan: 0.72, nParallel: 4 });
+t('Potencia: con 4 ciclones en paralelo se cuadruplica (ΔP igual, Q total ×4)', near(simP.model.W_brake_kW, 4 * mp.W_brake_kW, 1e-9));
+const pq = S.decodeConfig('?' + S.encodeConfig({ ...simP.state, eta_fan: 0.65, eta_motor: 0.9 }, null));
+t('Config: N, η_ventilador y η_motor viajan por URL', pq.state.nParallel === 4 && near(pq.state.eta_fan, 0.65, 1e-12) && near(pq.state.eta_motor, 0.9, 1e-12));
+const defq = S.encodeConfig(new S.Simulation({ count: 20 }).state, null);
+t('Config: con los valores por defecto no se añaden n, ef ni em', !/(^|&)(n|ef|em)=/.test(defq), defq);
+
+// ---- Carga de sólidos: balance de masa
+const simL = new S.Simulation({ count: 20 });
+simL.setParams({ family: 'lapple', Dc: 0.6, vi: 16, T_C: 150, solidsMode: 'conc', solidsValue: 5 });
+const ml = simL.model, sl = ml.solids;
+t('Carga: sin dato (valor 0) no hay balance', !new S.Simulation({ count: 20 }).model.solids.on);
+t('Carga: C = 5 g/m³ con Q = 0.72 m³/s → 12.96 kg/h de sólidos', near(sl.W_in, 12.96, 1e-9) && near(sl.C_in, 5, 1e-12), sl.W_in);
+t('Carga: capturado + perdido = entrada', near(sl.W_cap + sl.W_loss, sl.W_in, 1e-9));
+t('Carga: capturado = η_masa · entrada, con η_masa = th0 + th1', near(ml.eta_mass, ml.theory[0] + ml.theory[1], 1e-9) && near(sl.W_cap, ml.eta_mass * sl.W_in, 1e-9), ml.eta_mass.toFixed(3));
+t('Carga: C de salida (mg/m³) = (1 − η)·C·1000', near(sl.C_out_mgm3, (1 - ml.eta_mass) * 5000, 1e-6), sl.C_out_mgm3.toFixed(0));
+simL.setParams({ solidsMode: 'mass', solidsValue: 100 });
+t('Carga en kg/h: 100 kg/h con Q = 2592 m³/h → C = 38.58 g/m³ y aviso de carga alta', near(simL.model.solids.C_in, 100 * 1000 / 2592, 1e-9) && simL.model.solids.warn.length >= 1, simL.model.solids.C_in.toFixed(2));
+simL.setParams({ vi: 8 });
+t('Carga en kg/h: el flujo másico se mantiene y C cambia con el caudal', near(simL.model.solids.W_in, 100, 1e-9) && near(simL.model.solids.C_in, 100 * 1000 / 1296, 1e-9));
+const simL4 = new S.Simulation({ count: 20 });
+simL4.setParams({ family: 'lapple', Dc: 0.6, vi: 16, T_C: 150, nParallel: 4, solidsMode: 'conc', solidsValue: 5 });
+t('Carga: con 4 ciclones en paralelo el flujo másico se cuadruplica a igual C', near(simL4.model.solids.W_in, 4 * sl.W_in, 1e-9) && near(simL4.model.eta_mass, ml.eta_mass, 1e-12));
+
+// ---- Carga de sólidos: corrección opcional tipo Licht
+simL.setParams({ solidsMode: 'conc', solidsValue: 5, vi: 16, loadCorr: false, C_ref: 5 });
+const etaOff = simL.model.eta_mass;
+simL.setParams({ loadCorr: true });
+t('Corrección de carga: con C = C_ref no cambia nada (factor 1)', near(simL.model.loadFactor, 1, 1e-12) && near(simL.model.eta_mass, etaOff, 1e-12));
+simL.setParams({ solidsValue: 40 });
+const dpcL = simL.model.dpc_um;
+t('Corrección de carga: C = 8·C_ref → penetración × 8^−0.182 en cada tamaño', near(simL.model.loadFactor, Math.pow(1 / 8, 0.182), 1e-12) && near(simL.model.etaAt(dpcL), 1 - 0.5 * Math.pow(1 / 8, 0.182), 1e-12), simL.model.loadFactor.toFixed(4));
+simL.setParams({ solidsValue: 2 , C_ref: 5 });
+t('Corrección de carga: con C < C_ref no se corrige (solo aplica para C > C_ref) y avisa', simL.model.loadFactor === 1 && simL.model.solids.warn.some(w => /C_ref/.test(w)), simL.model.solids.warn.join('|'));
+simL.setParams({ solidsValue: 40, C_ref: 5 });
+t('Corrección de carga: C_ref por defecto = 2.0 g/m³', new S.Simulation({ count: 20 }).state.C_ref === 2.0 && S.C_REF_DEFAULT === 2.0);
+t('Corrección de carga: más carga → mayor eficiencia', simL.model.eta_mass > etaOff, `${etaOff.toFixed(3)} → ${simL.model.eta_mass.toFixed(3)}`);
+simL.setParams({ solidsValue: 0.1 });
+t('Corrección de carga: la eficiencia siempre queda en [0, 1]', [0.2, 1, 5, 50].every(d => { const e = simL.model.etaAt(d); return e >= 0 && e <= 1; }));
+simL.setParams({ solidsValue: 40 });
+t('Corrección de carga: las tres fracciones teóricas suman 1', near(simL.model.theory.reduce((x, y) => x + y, 0), 1, 1e-9));
+simL.setParams({ loadCorr: false });
+t('Corrección de carga apagada: η(dpc) = 50 % como la curva de Lapple', near(simL.model.etaAt(simL.model.dpc_um), 0.5, 1e-12));
+t('Carga: etaWithLoading y loadFactorFor coinciden con las fórmulas', near(S.etaWithLoading(5, 10, 1), 0.8, 1e-12) && S.loadFactorFor(0, 1, true) === 1 && S.loadFactorFor(10, 1, false) === 1);
+
+// ---- Saltación de Kalen y Zenz: ejemplos de Echeverri (2006) y Bahamondes (2008)
+const salA = S.saltationVelocity(S.FAMILIES.stairmand, 1.21, 22, 1500, { rho_g: 0.411, mu: 3.57e-5 }, 9.8);
+t('Saltación: ejemplo de Echeverri (Stairmand, 450 °C, 22 m/s) → W ≈ 1.61 m/s, Vs ≈ 35.55 m/s, Vi/Vs ≈ 0.62', near(salA.W, 1.61, 0.01) && near(salA.Vs, 35.55, 0.3) && near(salA.ratio, 0.62, 0.01) && !salA.resuspension, `W=${salA.W.toFixed(3)} Vs=${salA.Vs.toFixed(2)} r=${salA.ratio.toFixed(3)}`);
+const salB = S.saltationVelocity(S.FAMILIES.stairmand, 1.21, 17, 1500, { rho_g: 0.7, mu: 1.8e-5 }, 9.8);
+// W coincide exacto; la tesis reporta Vs = 16.38 y la fórmula da 16.68 (1.8 %): diferencia del cálculo de la tesis, no reproducible
+t('Saltación: caso naval de Bahamondes (89 °C, 17 m/s) → W ≈ 0.896, Vs ≈ 16.4 m/s (±2.5 %), Vi/Vs ≈ 1.04 (±0.03)', near(salB.W, 0.896, 0.005) && near(salB.Vs, 16.38, 0.4) && near(salB.ratio, 1.04, 0.03), `W=${salB.W.toFixed(3)} Vs=${salB.Vs.toFixed(2)} r=${salB.ratio.toFixed(3)}`);
+const salC = S.saltationVelocity(S.FAMILIES.stairmand, 1.21, 40, 1500, { rho_g: 0.411, mu: 3.57e-5 }, 9.8);
+t('Saltación: Vi/Vs > 1.35 marca re-arrastre', salC.resuspension === (salC.ratio > 1.35) && S.SALT_MAX === 1.35);
+t('Saltación: el modelo expone sal con Vs > 0', new S.Simulation({ count: 20 }).model.sal.Vs > 0);
+
+// ---- Leith y Licht: G de las tablas de Echeverri (Tablas 2–4) y ejemplos resueltos
+t('Leith–Licht: G calculado = G tabulado (Lapple 402.88, Stairmand 551.22, Swift AE 698.65, Swift alto caudal 30.48)',
+  near(S.leithLichtG(S.FAMILIES.lapple).G, 402.88, 0.05) && near(S.leithLichtG(S.FAMILIES.stairmand).G, 551.22, 0.05) &&
+  near(S.leithLichtG(S.FAMILIES.swift_he).G, 698.65, 0.05) && near(S.leithLichtG(S.FAMILIES.swift).G, 30.48, 0.05),
+  [S.FAMILIES.lapple, S.FAMILIES.stairmand, S.FAMILIES.swift_he, S.FAMILIES.swift].map(f => S.leithLichtG(f).G.toFixed(2)).join(' / '));
+const swgp = S.FAMILIES.swift_gp;
+t('Swift Propósito General (Echeverri, Tabla 3): proporciones, N_H = 8.0, G = 381.79, H = 3.75 Dc', swgp.a === 0.5 && swgp.b === 0.25 && swgp.De === 0.5 && swgp.S === 0.6 && swgp.h === 1.75 && swgp.B === 0.4 && near(swgp.h + swgp.hc, 3.75, 1e-12) && near(S.velocityHeads(swgp), 8.0, 1e-12) && near(S.leithLichtG(swgp).G, 381.79, 0.05), S.leithLichtG(swgp).G.toFixed(2));
+t('Config: acepta la familia swift_gp y no genera avisos', S.decodeConfig('?fam=swift_gp').state.family === 'swift_gp' && S.geomWarnings(swgp).length === 0);
+t('Leith–Licht: n de Echeverri (Dc = 1.21 m, 723 K) = 0.586', near(S.leithLichtN(1.21, 723), 0.586, 0.002), S.leithLichtN(1.21, 723).toFixed(4));
+const llP = { G: 551.22, n: 0.586, Q: 3.2, Dc: 1.21, rho_p: 1500, mu: 3.57e-5 };
+const llRows = [[7.5, 0.705, 45], [20, 0.896, 25], [40, 0.970, 15], [60, 0.989, 10], [85, 0.996, 5]];
+t('Leith–Licht: η por rango = tabla de Echeverri (Tabla 7)', llRows.every(([d, e]) => near(S.leithLichtEta(d, llP), e, 0.003)), llRows.map(([d]) => S.leithLichtEta(d, llP).toFixed(3)).join(' '));
+t('Leith–Licht: η total del ejemplo de Echeverri = 83.6 %', near(llRows.reduce((a, [d, , m]) => a + S.leithLichtEta(d, llP) * m, 0), 83.6, 0.3));
+const llN = { G: 576, n: 0.711, Q: 2.5, Dc: 1.21, rho_p: 1500, mu: 1.8e-5 };
+const llNav = [[7.5, 0.7721, 35], [30, 0.9640, 25], [75, 0.9960, 20], [125, 0.9980, 12], [175, 0.9990, 8]];
+t('Leith–Licht: caso naval de Bahamondes (G = 576, n = 0.711) → η total ≈ 91 %', near(llNav.reduce((a, [d, , m]) => a + S.leithLichtEta(d, llN) * m, 0), 91.0, 0.4) && llNav.every(([d, e]) => near(S.leithLichtEta(d, llN), e, 0.003)));
+const llSim = new S.Simulation({ count: 20 });
+llSim.setParams({ family: 'stairmand', Dc: 1.21, T_C: 450, rho_p: 1500, vi: 22, effModel: 'leith' });
+t('Leith–Licht en el simulador: η(d50) = 50 % y η crece con d', near(llSim.model.etaBaseAt(llSim.model.dpc_um), 0.5, 1e-6) && llSim.model.etaAt(5) < llSim.model.etaAt(20) && llSim.model.effModel === 'leith', llSim.model.dpc_um.toFixed(2) + ' µm');
+const lpSim = new S.Simulation({ count: 20 });
+lpSim.setParams({ family: 'stairmand', Dc: 1.21, T_C: 450, rho_p: 1500, vi: 22 });
+t('Leith–Licht capta más finos que Lapple (1 µm) y coincide en gruesos (50 µm ± 2 %)', llSim.model.etaAt(1) > lpSim.model.etaAt(1) && near(llSim.model.etaAt(50), lpSim.model.etaAt(50), 0.02));
+t('Modelo por defecto = Lapple y no cambia al volver a Lapple', lpSim.model.effModel === 'lapple' && (llSim.setParams({ effModel: 'lapple' }), near(llSim.model.dpc_um, lpSim.model.dpc_um, 1e-9)));
+llSim.setParams({ effModel: 'leith', solidsMode: 'conc', solidsValue: 10, loadCorr: true, C_ref: 2 });
+t('Leith–Licht + carga: la corrección también reduce la penetración y las fracciones suman 1', llSim.model.loadFactor < 1 && near(llSim.model.theory.reduce((x, y) => x + y, 0), 1, 1e-9));
+t('Config: el modelo viaja por URL (mod=ll) y por defecto no se añade', S.decodeConfig('?' + S.encodeConfig({ ...llSim.state }, null)).state.effModel === 'leith' && !/(^|&)mod=/.test(S.encodeConfig(new S.Simulation({ count: 20 }).state, null)));
+
+// ---- Esfericidad: factor de forma K1 de Perry's (Ec. 6-239)
+t('Esfericidad: K1 = 0.843·log10(ψ/0.065) → 0.919 (ψ = 0.8), 0.870 (ψ = 0.7); ψ = 1 → 1', near(S.shapeFactorK1(0.8), 0.843 * Math.log10(0.8 / 0.065), 1e-12) && near(S.shapeFactorK1(0.8), 0.919, 0.001) && near(S.shapeFactorK1(0.7), 0.870, 0.001) && S.shapeFactorK1(1) === 1, S.shapeFactorK1(0.8).toFixed(4));
+t('Esfericidad: K1 nunca supera 1 y crece con ψ', [0.3, 0.5, 0.67, 0.8, 0.906, 0.99].every((p, i, a) => S.shapeFactorK1(p) <= 1 && (i === 0 || S.shapeFactorK1(p) > S.shapeFactorK1(a[i - 1]))));
+t('Esfericidad: aviso de rango solo fuera de 0.670–0.906 (ψ = 1 no avisa)', S.shapeInfo(1).inRange && S.shapeInfo(0.8).inRange && !S.shapeInfo(0.5).inRange && !S.shapeInfo(0.95).inRange);
+const psiSim = new S.Simulation({ count: 20 });
+psiSim.setParams({ family: 'lapple', Dc: 0.6, vi: 16, T_C: 150, distribution: { type: 'table', rows: [{ d: 5, w: 50 }, { d: 20, w: 50 }] } });
+const etaSph = psiSim.model.eta_mass, dpcSph = psiSim.model.dpc_um;
+psiSim.setParams({ sphericity: 0.8 });
+const fPsi = Math.sqrt(S.shapeFactorK1(0.8));
+t('Esfericidad manual: η se evalúa en d·√K1 y baja respecto a esferas; dpc no cambia', near(psiSim.model.eta_mass, 0.5 * psiSim.model.etaAt(5 * fPsi) + 0.5 * psiSim.model.etaAt(20 * fPsi), 1e-12) && psiSim.model.eta_mass < etaSph && near(psiSim.model.dpc_um, dpcSph, 1e-12) && near(psiSim.model.shape.f, fPsi, 1e-12), `${etaSph.toFixed(4)} → ${psiSim.model.eta_mass.toFixed(4)}`);
+psiSim.setCustomFeed([10, 10, 10, 10], 0.7);
+t('Esfericidad: el sólido escaneado usa su propia ψ (no la manual) con √K1, no √ψ', near(psiSim.model.shape.psi, 0.7, 1e-12) && near(psiSim._sampleDiameter(0.5), 10 * Math.sqrt(S.shapeFactorK1(0.7)), 1e-12) && psiSim._sampleDiameter(0.5) > 10 * Math.sqrt(0.7));
+psiSim.clearCustomFeed();
+t('Esfericidad: viaja por URL (psm) y se acota a [0.3, 1]; por defecto no se añade', S.decodeConfig('?' + S.encodeConfig({ ...psiSim.state }, null)).state.sphericity === 0.8 && S.decodeConfig('?psm=0.05').state.sphericity === 0.3 && !/(^|&)psm=/.test(S.encodeConfig(new S.Simulation({ count: 20 }).state, null)));
+
+// ---- Ejemplos resueltos de las fuentes (botones)
+const exSim = new S.Simulation({ count: 20 });
+const exOf = id => { exSim.setParams(S.SOURCE_EXAMPLES[id].params); return exSim.model; };
+const mEch = exOf('echeverri');
+t('Ejemplo Echeverri: v_i = 22 m/s, Leith–Licht, C = 2 g/m³ sin corrección, η total ≈ 83.6 % (±1)', near(exSim.state.vi, 22, 1e-9) && mEch.effModel === 'leith' && near(mEch.solids.C_in, 2, 1e-12) && mEch.loadFactor === 1 && near(100 * mEch.eta_mass, 83.6, 1.0) && near(mEch.NH, 6.4, 1e-12), (100 * mEch.eta_mass).toFixed(2));
+t('Ejemplo Echeverri: carga 85.3 kPa → ρ = 0.411 kg/m³ y ΔP = 635.8 Pa de la fuente (±0.2 %)', exSim.state.P_kPa === 85.3 && near(mEch.rho_g, 0.411, 0.0005) && Math.abs(mEch.dP_Pa / 635.8 - 1) < 0.002, `${mEch.dP_Pa.toFixed(1)} Pa (${(100 * (mEch.dP_Pa / 635.8 - 1)).toFixed(2)} %)`);
+const mBah = exOf('bahamondes');
+t('Ejemplo Bahamondes: Q = 2.5 m³/s → v_i ≈ 17 m/s, C = 20 g/m³ sin corrección, η total ≈ 91 % (±1.5)', near(exSim.state.vi, 17, 0.2) && near(mBah.Q, 2.5, 1e-9) && near(mBah.solids.C_in, 20, 1e-12) && mBah.loadFactor === 1 && near(100 * mBah.eta_mass, 91, 1.5), (100 * mBah.eta_mass).toFixed(2));
+const mBas = exOf('bashir');
+t('Ejemplos: al cargar otro después del de Echeverri la presión vuelve a 1 atm', exSim.state.P_kPa === 101.325 && mBah.P_kPa === 101.325);
+t('Ejemplo Bashir tras cargar los otros: vuelve a Lapple, sin carga ni corrección, Q = 0.058 m³/s, N_e = 6', mBas.effModel === 'lapple' && !mBas.solids.on && exSim.state.loadCorr === false && near(mBas.Q, 0.058, 1e-12) && near(mBas.Ne, 6, 1e-12) && exSim.state.nParallel === 1 && exSim.state.distribution.type === 'uniform');
+exSim.setParams({ sphericity: 0.7 }); exOf('echeverri');
+t('Ejemplos: cargar uno devuelve la esfericidad a 1 (las fuentes suponen esferas)', exSim.state.sphericity === 1 && exSim.model.shape.f === 1);
+t('Ejemplo Bashir: dpc ≈ 6.4 µm, ΔP ≈ 120 Pa (con las dimensiones de la propia tesis)', near(mBas.dpc_um, 6.44, 0.1) && near(mBas.dP_Pa, 120.1, 1.0), `${mBas.dpc_um.toFixed(2)} / ${mBas.dP_Pa.toFixed(1)}`);
+t('Ejemplos: todos tienen etiqueta, fuente, nota y valores de referencia', Object.values(S.SOURCE_EXAMPLES).every(e => e.label && e.source && e.note && e.ref && e.params));
+
+// ---- Carga de sólidos: η en masa con sólido escaneado (pondera d³)
+const simM = new S.Simulation({ count: 20 });
+simM.setCustomFeed([5, 50], 1.0);
+simM.setParams({ family: 'lapple', Dc: 0.6, vi: 16, T_C: 150, solidsMode: 'conc', solidsValue: 5 });
+const e5 = simM.model.etaAt(5), e50 = simM.model.etaAt(50);
+t('η en masa del sólido escaneado pondera por d³ (no por número)', near(simM.model.eta_mass, (125 * e5 + 125000 * e50) / (125 + 125000), 1e-12) && near((e5 + e50) / 2, simM.model.theory[0] + simM.model.theory[1], 1e-9), simM.model.eta_mass.toFixed(4));
+
+// ---- Carga de sólidos: enlaces y límites
+const ld = S.decodeConfig('?' + S.encodeConfig({ ...simL.state, solidsMode: 'mass', solidsValue: 120, loadCorr: true, C_ref: 2.5 }, null));
+t('Config: carga y corrección viajan por URL', ld.state.solidsMode === 'mass' && ld.state.solidsValue === 120 && ld.state.loadCorr === true && ld.state.C_ref === 2.5);
+const ldDef = S.encodeConfig(new S.Simulation({ count: 20 }).state, null);
+t('Config: sin carga ni corrección no se añaden sm, sv, lc ni cr', !/(^|&)(sm|sv|lc|cr)=/.test(ldDef), ldDef);
+const bl = new S.Simulation({ count: 20 });
+bl.setParams({ solidsValue: -5, C_ref: 0 });
+t('Carga: valores negativos o cero se acotan', bl.state.solidsValue === 0 && bl.state.C_ref === 0.01);
+
+// ---- Geometría personalizada
+const simG = new S.Simulation({ count: 20 });
+simG.setParams({ geom: { a: 0.44, b: 0.21, De: 0.4, S: 0.5, h: 1.4, H: 3.9, B: 0.4 }, Dc: 1.04, vi: 18, T_C: 120, rho_p: 2400, reCorrection: false });
+t('Geometría propia: activa la familia custom y respeta hc = H − h', simG.state.family === 'custom' && near(simG.model.hc, 2.5 * 1.04, 1e-9) && near(simG.model.Ne, 6.02, 0.005), simG.model.Ne);
+const simHE = new S.Simulation({ count: 20 });
+simHE.setParams({ family: 'swift_he', Dc: 1.04, vi: 18, T_C: 120, rho_p: 2400, reCorrection: false });
+t('Geometría propia = Swift A.E. (mismo dpc y ΔP)', near(simG.model.dpc_um, simHE.model.dpc_um, 1e-9) && near(simG.model.dP_Pa, simHE.model.dP_Pa, 1e-9), simG.model.dpc_um.toFixed(2) + ' µm, ' + simG.model.dP_Pa.toFixed(0) + ' Pa');
+const clamp = S.sanitizeGeom({ a: 5, b: 0.01, De: 0.4, S: 9, h: 1, H: 1, B: 0.4 });
+t('Geometría propia: valores fuera de rango se acotan (S ≤ 0.9H, H ≥ h + 0.3)', clamp.a === 1.2 && clamp.b === 0.05 && clamp.H >= 1.3 && clamp.S <= 0.9 * clamp.H, JSON.stringify(clamp));
+t('Geometría propia: valor no numérico se rechaza', S.sanitizeGeom({ a: 'x', b: 1, De: 1, S: 1, h: 1, H: 2, B: 1 }) === null);
+t('Avisos: S < a y B > De', S.geomWarnings({ a: 0.5, b: 0.25, De: 0.5, S: 0.3, h: 1.5, hc: 2, B: 0.6 }).length === 2);
+t('Avisos: las familias normalizadas no generan avisos', ['lapple', 'stairmand', 'swift_he', 'swift'].every(k => S.geomWarnings(S.FAMILIES[k]).length === 0), ['lapple', 'stairmand', 'swift_he', 'swift'].map(k => S.geomWarnings(S.FAMILIES[k]).length).join(','));
+const gq = S.decodeConfig('?' + S.encodeConfig(simG.state, null));
+t('Config: la geometría propia viaja por URL', gq.state.family === 'custom' && near(gq.state.geom.a, 0.44, 1e-4) && near(gq.state.geom.H, 3.9, 1e-4) && near(gq.state.geom.B, 0.4, 1e-4));
+
+// ---- Distribución propia
+const simD = new S.Simulation({ count: 20 });
+simD.setParams({ distribution: { type: 'lognormal', d50: 10, sigma_g: 2.0 } });
+const ds = Array.from({ length: 999 }, (_, i) => simD._sampleDiameter((i + 1) / 1000)).sort((x, y) => x - y);
+t('Log-normal: la mediana de las muestras es d50', near(ds[499], 10, 0.05), ds[499].toFixed(3));
+t('Log-normal: d84 = d50·σg', near(ds[839] / 10, 2.0, 0.03), (ds[839] / 10).toFixed(3));
+const etaOf = d => 1 / (1 + Math.pow(simD.model.dpc_um / d, 2));
+let etaLN = 0; simD._feedSamples().forEach(s => { etaLN += s.w * etaOf(s.d); });
+t('Log-normal: η teórica (th0 + th1) = Σ w·η(d)', near(simD.model.theory[0] + simD.model.theory[1], etaLN, 1e-9), etaLN.toFixed(3));
+t('Log-normal: las tres fracciones suman 1', near(simD.model.theory.reduce((x, y) => x + y, 0), 1, 1e-9));
+simD.setParams({ distribution: { type: 'table', rows: [{ d: 5, w: 20 }, { d: 10, w: 30 }, { d: 20, w: 50 }] } });
+const wsum = simD.state.distribution.rows.reduce((x, r) => x + r.w, 0);
+const etaT = simD.state.distribution.rows.reduce((x, r) => x + r.w * (1 / (1 + Math.pow(simD.model.dpc_um / r.d, 2))), 0);
+t('Tabla: los % másicos se normalizan a 1', near(wsum, 1, 1e-12));
+t('Tabla: η teórica = Σ w·η(d)', near(simD.model.theory[0] + simD.model.theory[1], etaT, 1e-9), etaT.toFixed(3));
+t('Tabla: inválida (una sola fila) se rechaza y conserva la anterior', (simD.setParams({ distribution: { type: 'table', rows: [{ d: 5, w: 1 }] } }), simD.state.distribution.type === 'table' && simD.state.distribution.rows.length === 3));
+simD.setParams({ distribution: { type: 'lognormal', d50: 12, sigma_g: 1.8 } });
+const dq = S.decodeConfig('?' + S.encodeConfig(simD.state, null));
+t('Config: la distribución log-normal viaja por URL', dq.state.distribution && dq.state.distribution.type === 'lognormal' && dq.state.distribution.d50 === 12 && dq.state.distribution.sigma_g === 1.8);
+simD.setParams({ distribution: { type: 'table', rows: [{ d: 4, w: 25 }, { d: 9, w: 75 }] } });
+const dt = S.decodeConfig('?' + S.encodeConfig(simD.state, null));
+t('Config: la tabla de tamaños viaja por URL', dt.state.distribution && dt.state.distribution.rows.length === 2 && near(dt.state.distribution.rows[1].w, 0.75, 1e-4));
+const simS = new S.Simulation({ count: 20 });
+simS.setCustomFeed([5, 6, 7, 8, 9, 10], 1.0);
+simS.setParams({ distribution: { type: 'lognormal', d50: 40, sigma_g: 2 } });
+t('El sólido escaneado tiene prioridad sobre la distribución propia', simS._sampleDiameter(0.99) <= 10);
+
+out.innerHTML += `\n<b>${fails ? fails + ' prueba(s) fallaron' : 'Todas las pruebas pasaron'}</b>`;
+</script></body></html>
